@@ -38,25 +38,26 @@ public final class InjectionEngine {
             ClassNode classNode = new ClassNode();
             new ClassReader(classBytes).accept(classNode, ClassReader.SKIP_FRAMES);
 
-            List<Injector> prepared = new ArrayList<>();
+            List<PreparedInjector> prepared = new ArrayList<>();
             Map<String, Integer> counts = new HashMap<>();
             for (Injector injector : injectors) {
                 String key = injectorKey(injector);
                 int index = counts.getOrDefault(key, 0);
-                if (!injector.prepare(classNode, index)) continue;
-                prepared.add(injector);
+                PreparedInjector plan = injector.prepare(classNode, index);
+                if (plan == null) continue;
+                prepared.add(plan);
                 counts.put(key, index + 1);
             }
             if (prepared.isEmpty()) return classBytes;
 
-            Map<String, List<Injector>> byMethod = new LinkedHashMap<>();
-            for (Injector injector : prepared) {
-                String key = injector.getTargetKey();
-                List<Injector> group = byMethod.computeIfAbsent(key, k -> new ArrayList<>());
+            Map<String, List<PreparedInjector>> byMethod = new LinkedHashMap<>();
+            for (PreparedInjector injector : prepared) {
+                String key = injector.targetKey();
+                List<PreparedInjector> group = byMethod.computeIfAbsent(key, k -> new ArrayList<>());
                 group.add(injector);
             }
 
-            for (List<Injector> group : byMethod.values()) applyGroup(classNode, group);
+            for (List<PreparedInjector> group : byMethod.values()) applyGroup(classNode, group);
             stripFrames(classNode);
             ClassWriter writer = new SafeClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES, loader);
             classNode.accept(writer);
@@ -67,9 +68,9 @@ public final class InjectionEngine {
         }
     }
 
-    private static void applyGroup(ClassNode classNode, List<Injector> group) {
+    private static void applyGroup(ClassNode classNode, List<PreparedInjector> group) {
         if (group == null || group.isEmpty()) return;
-        MethodNode targetMethod = group.get(0).getTargetMethod();
+        MethodNode targetMethod = group.get(0).targetMethod;
         if (targetMethod == null) return;
 
         MethodFrameAnalyzer frames;
@@ -80,42 +81,42 @@ public final class InjectionEngine {
             return;
         }
 
-        Map<Injector, String> injectorNames = new HashMap<>();
+        Map<PreparedInjector, String> injectorNames = new HashMap<>();
         boolean targetStatic = (targetMethod.access & ACC_STATIC) != 0;
-        for (Injector injector : group) {
+        for (PreparedInjector prepared : group) {
             String name = "injector$" + UUID.randomUUID().toString().replace("-", "");
-            MethodNode injectorMethod = injector.createInjectorMethodNode(name, targetStatic);
+            MethodNode injectorMethod = prepared.injector.createInjectorMethodNode(name, targetStatic);
             if (injectorMethod == null) continue;
             classNode.methods.add(injectorMethod);
-            injectorNames.put(injector, name);
+            injectorNames.put(prepared, name);
         }
 
-        Map<AbstractInsnNode, List<Injector>> anchors = new LinkedHashMap<>();
-        for (Injector injector : group) {
-            if (!injectorNames.containsKey(injector)) continue;
-            for (AbstractInsnNode point : injector.getPoints()) {
+        Map<AbstractInsnNode, List<PreparedInjector>> anchors = new LinkedHashMap<>();
+        for (PreparedInjector prepared : group) {
+            if (!injectorNames.containsKey(prepared)) continue;
+            for (AbstractInsnNode point : prepared.points) {
                 if (point == null) continue;
                 AbstractInsnNode resolved = resolvePoint(point, frames);
-                List<Injector> atPoint = anchors.computeIfAbsent(resolved, k -> new ArrayList<>());
-                atPoint.add(injector);
+                List<PreparedInjector> atPoint = anchors.computeIfAbsent(resolved, k -> new ArrayList<>());
+                atPoint.add(prepared);
             }
         }
 
-        for (Map.Entry<AbstractInsnNode, List<Injector>> entry : anchors.entrySet()) {
-            List<Injector> atPoint = entry.getValue();
-            atPoint.sort(new Comparator<Injector>() {
+        for (Map.Entry<AbstractInsnNode, List<PreparedInjector>> entry : anchors.entrySet()) {
+            List<PreparedInjector> atPoint = entry.getValue();
+            atPoint.sort(new Comparator<PreparedInjector>() {
                 @Override
-                public int compare(Injector left, Injector right) {
-                    return Integer.compare(right.getPriority(), left.getPriority());
+                public int compare(PreparedInjector left, PreparedInjector right) {
+                    return Integer.compare(right.injector.getPriority(), left.injector.getPriority());
                 }
             });
 
             InsnList combined = new InsnList();
-            for (Injector injector : atPoint) {
-                InjectionEmitter emitter = new InjectionEmitter(injector, injectorNames.get(injector), injector.getBaseSlot());
-                InjectionSnippet snippet = injector.getPointStrategy().build(emitter, targetMethod, entry.getKey(), frames);
+            for (PreparedInjector prepared : atPoint) {
+                InjectionEmitter emitter = new InjectionEmitter(prepared.injector, injectorNames.get(prepared), prepared.baseSlot);
+                InjectionSnippet snippet = prepared.pointStrategy.build(emitter, targetMethod, entry.getKey(), frames);
                 if (snippet == null) {
-                    log("skipping injector " + injector.getMethod() + " at " + entry.getKey(), null);
+                    log("skipping injector " + prepared.injector.getMethod() + " at " + entry.getKey(), null);
                     continue;
                 }
                 combined.add(snippet.instructions);

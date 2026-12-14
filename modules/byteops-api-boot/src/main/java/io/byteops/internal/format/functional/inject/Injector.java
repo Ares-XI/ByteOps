@@ -43,16 +43,12 @@ public final class Injector {
     private final Class<?> targetClass;
     private final Inject annotation;
     private final InjectMethodVisitor visitor;
+    private final MethodNode injectorTemplate;
     private final Map<String, MemberMapping> fieldMap = new HashMap<>();
     private final Map<String, MemberMapping> methodMap = new HashMap<>();
     private final ArgumentParameter[] argumentParams;
     private final LocalParameter[] localParameters;
 
-    private int injectorIndex;
-    private int originalMaxLocals;
-    private MethodNode targetMethod;
-    private List<AbstractInsnNode> points = Collections.emptyList();
-    private InjectionPoint pointStrategy;
 
     public Injector(java.lang.reflect.Method method, Class<?> targetClass, ProvideField[] provideFields, ExtendField[] extendFields, ProvideMethod[] provideMethods, ExtendMethod[] extendMethods, ArgumentParameter[] argumentParams, LocalParameter[] localParameters) {
         this.method = method;
@@ -66,6 +62,7 @@ public final class Injector {
 
         this.visitor = new InjectMethodVisitor(method, targetClass, fieldMap, methodMap);
         extractMethodInstructions();
+        this.injectorTemplate = buildInjectorTemplate();
     }
 
     private void buildFieldMap(ProvideField[] shadowFields, ExtendField[] uniqueFields) {
@@ -128,16 +125,16 @@ public final class Injector {
         }
     }
 
-//    public boolean preparing(byte[] classBytes, int index) {
-//        try {
-//            ClassNode classNode = new ClassNode();
-//            new ClassReader(classBytes).accept(classNode, ClassReader.SKIP_FRAMES);
-//            return prepare(classNode, index);
-//        } catch (Throwable t) {
-//            log("failed to prepare injector " + method, t);
-//            return false;
-//        }
-//    }
+    public boolean preparing(byte[] classBytes, int index) {
+        try {
+            ClassNode classNode = new ClassNode();
+            new ClassReader(classBytes).accept(classNode, ClassReader.SKIP_FRAMES);
+            return prepare(classNode, index) != null;
+        } catch (Throwable t) {
+            log("failed to prepare injector " + method, t);
+            return false;
+        }
+    }
 
     public byte[] inject(byte[] classBytes) {
         return inject(classBytes, targetClass == null ? null : targetClass.getClassLoader());
@@ -147,7 +144,7 @@ public final class Injector {
         return InjectionEngine.apply(classBytes, Collections.singletonList(this), loader);
     }
 
-    public boolean prepare(ClassNode classNode, int index) {
+    public PreparedInjector prepare(ClassNode classNode, int index) {
         try {
             if (annotation == null) throw new ModifyInternalException("missing @Inject on " + method);
             if (visitor.instructions == null) throw new ModifyInternalException("injector bytecode is unavailable: " + method);
@@ -158,7 +155,6 @@ public final class Injector {
                 throw new ModifyInternalException("inject target class mismatch: expected " + expectedOwner + ", got " + classNode.name);
             }
 
-            this.injectorIndex = index;
             MethodReference targetSig = annotation.method();
             String targetDesc = DescriptorFormat.getMethodDescriptor(targetSig);
             MethodNode found = findMethod(classNode, targetSig.method(), targetDesc);
@@ -176,14 +172,14 @@ public final class Injector {
             }
             validateArguments(found);
 
-            this.targetMethod = found;
-            this.originalMaxLocals = found.maxLocals;
-            this.pointStrategy = InjectionPointFactory.create(annotation.at());
-            this.points = selectPoints(pointStrategy.find(found), annotation.index());
-            return !points.isEmpty();
+            InjectionPoint strategy = InjectionPointFactory.create(annotation.at());
+            List<AbstractInsnNode> selected = selectPoints(strategy.find(found), annotation.index());
+            if (selected.isEmpty()) return null;
+            int baseSlot = found.maxLocals + index * SLOTS_PER_INJECTOR;
+            return new PreparedInjector(this, found, selected, strategy, baseSlot);
         } catch (Throwable t) {
             log("failed to prepare injector " + method, t);
-            return false;
+            return null;
         }
     }
 
@@ -222,8 +218,19 @@ public final class Injector {
         return null;
     }
 
+    private MethodNode buildInjectorTemplate() {
+        if (visitor.instructions == null) return null;
+        MethodNode template = new MethodNode(0, method.getName(), DescriptorFormat.getMethodDescriptor(method), null, null);
+        template.instructions.add(visitor.instructions);
+        template.tryCatchBlocks.addAll(visitor.tryCatchBlocks);
+        template.localVariables.addAll(visitor.localVariables);
+        template.maxLocals = visitor.maxLocals;
+        template.maxStack = visitor.maxStack;
+        return template;
+    }
+
     MethodNode createInjectorMethodNode(String name, boolean targetStatic) {
-        if (visitor.instructions == null) {
+        if (injectorTemplate == null) {
             log("cannot create injector method, bytecode is unavailable: " + method);
             return null;
         }
@@ -231,32 +238,8 @@ public final class Injector {
         if (Modifier.isStatic(method.getModifiers()) || targetStatic) access |= Opcodes.ACC_STATIC;
 
         MethodNode mn = new MethodNode(access, name, DescriptorFormat.getMethodDescriptor(method), null, null);
-        visitor.instructions.forEach(mn.instructions::add);
-        mn.tryCatchBlocks.addAll(visitor.tryCatchBlocks);
-        mn.localVariables.addAll(visitor.localVariables);
-        mn.maxLocals = visitor.maxLocals;
-        mn.maxStack = visitor.maxStack;
+        injectorTemplate.accept(mn);
         return mn;
-    }
-
-    int getBaseSlot() {
-        return originalMaxLocals + injectorIndex * SLOTS_PER_INJECTOR;
-    }
-
-    String getTargetKey() {
-        return targetMethod == null ? "" : targetMethod.name + ":" + targetMethod.desc;
-    }
-
-    MethodNode getTargetMethod() {
-        return targetMethod;
-    }
-
-    List<AbstractInsnNode> getPoints() {
-        return points;
-    }
-
-    InjectionPoint getPointStrategy() {
-        return pointStrategy;
     }
 
     At getAt() {
