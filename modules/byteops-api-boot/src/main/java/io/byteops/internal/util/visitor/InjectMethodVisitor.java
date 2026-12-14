@@ -4,7 +4,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
 
-import io.byteops.internal.format.data.MemberMapping;
+import io.byteops.internal.util.MemberMapping;
 
 import java.lang.reflect.Method;
 import java.util.*;

@@ -8,7 +8,7 @@ import io.byteops.modify.util.MethodReference;
 import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.format.data.ArgumentParameter;
 import io.byteops.internal.format.data.LocalParameter;
-import io.byteops.internal.format.data.MemberMapping;
+import io.byteops.internal.util.MemberMapping;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
 import io.byteops.internal.instrumentation.JarClassLoader;

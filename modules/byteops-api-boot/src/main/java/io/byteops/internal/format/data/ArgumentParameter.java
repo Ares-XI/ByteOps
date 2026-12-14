@@ -5,7 +5,7 @@ import org.jetbrains.annotations.ApiStatus;
 import java.lang.reflect.Parameter;
 
 @ApiStatus.Internal
-public class ArgumentParameter {
+public final class ArgumentParameter {
     private final Parameter parameter;
 
     public ArgumentParameter(Parameter parameter) {

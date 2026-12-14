@@ -1,4 +1,4 @@
-package io.byteops.internal.format.data;
+package io.byteops.internal.util;
 
 import org.jetbrains.annotations.ApiStatus;
 
