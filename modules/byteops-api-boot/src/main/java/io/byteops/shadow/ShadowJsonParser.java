@@ -7,6 +7,7 @@ import io.byteops.internal.instrumentation.MultiJsonParser;
 import io.byteops.internal.util.ModifyConfigFormat;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.jar.JarEntry;
@@ -26,12 +27,15 @@ final class ShadowJsonParser extends MultiJsonParser {
         for (File jarFile : InternalBootManager.getInstance().getClassPath()) {
             try {
                 try (JarFile jar = new JarFile(jarFile)) {
-                    JarEntry entry = null;
-                    if (!InternalBootManager.getInstance().getJsonName().equals("$byteops.json")) entry = jar.getJarEntry(InternalBootManager.getInstance().getJsonName() + ".json");
-                    if (entry == null) entry = jar.getJarEntry("$byteops.json");
+                    String configName = InternalBootManager.getInstance().getJsonName();
+                    if (configName == null || configName.isEmpty()) configName = "$byteops.json";
+                    if (!configName.endsWith(".json")) configName += ".json";
+
+                    JarEntry entry = jar.getJarEntry(configName);
+                    if (entry == null && !"$byteops.json".equals(configName)) entry = jar.getJarEntry("$byteops.json");
                     if (entry != null) {
                         ShadowClassLoader.instance.registerJar(jarFile);
-                        try (InputStream is = jar.getInputStream(entry); Reader reader = new InputStreamReader(is)) {
+                        try (InputStream is = jar.getInputStream(entry); Reader reader = new InputStreamReader(is, StandardCharsets.UTF_8)) {
                             ModifyConfigFormat config = GSON.fromJson(reader, ModifyConfigFormat.class);
                             if (config != null) result.add(config);
                         } catch (JsonIOException | JsonSyntaxException | IOException | SecurityException e) {

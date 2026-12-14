@@ -10,7 +10,7 @@ import java.util.*;
 
 @ApiStatus.Internal
 public abstract class MultiJsonParser {
-    private static MultiJsonParser instance;
+    private static volatile MultiJsonParser instance;
 
     public static MultiJsonParser getInstance() {
         return instance;

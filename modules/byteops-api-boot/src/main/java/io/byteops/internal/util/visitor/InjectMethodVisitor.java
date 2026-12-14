@@ -1,8 +1,10 @@
-package io.byteops.internal.util.visitor;
+ package io.byteops.internal.util.visitor;
 
 import org.jetbrains.annotations.ApiStatus;
 import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
+
+import io.byteops.internal.format.data.MemberMapping;
 
 import java.lang.reflect.Method;
 import java.util.*;
@@ -11,8 +13,8 @@ import java.util.*;
 public final class InjectMethodVisitor extends MethodVisitor {
     private final String targetName;
     private final String modifyName;
-    private final Map<String, String> fieldMap;
-    private final Map<String, String> methodMap;
+    private final Map<String, MemberMapping> fieldMap;
+    private final Map<String, MemberMapping> methodMap;
 
     public InsnList instructions;
     public final List<TryCatchBlockNode> tryCatchBlocks = new ArrayList<>();
@@ -25,7 +27,7 @@ public final class InjectMethodVisitor extends MethodVisitor {
     public int maxLocals;
     public int maxStack;
 
-    public InjectMethodVisitor(Method method, Class<?> targetClass, Map<String, String> fieldMap, Map<String, String> methodMap) {
+    public InjectMethodVisitor(Method method, Class<?> targetClass, Map<String, MemberMapping> fieldMap, Map<String, MemberMapping> methodMap) {
         super(Opcodes.ASM9);
         this.targetName = targetClass.getName().replace('.', '/');
         this.modifyName = method.getDeclaringClass().getName().replace('.', '/');
@@ -48,31 +50,32 @@ public final class InjectMethodVisitor extends MethodVisitor {
 
     @Override
     public void visitTypeInsn(int opcode, String type) {
-        if (type.equals(modifyName)) type = targetName;
-        insnList.add(new TypeInsnNode(opcode, type));
+        insnList.add(new TypeInsnNode(opcode, remapTypeName(type)));
     }
 
     @Override
     public void visitFieldInsn(int opcode, String owner, String name, String desc) {
-        String key = name + ":" + desc;
-        String newOwner = fieldMap.get(key);
-        if (newOwner != null) insnList.add(new FieldInsnNode(opcode, newOwner, name, desc));
-        else if (owner.equals(modifyName)) insnList.add(new FieldInsnNode(opcode, targetName, name, desc));
-        else insnList.add(new FieldInsnNode(opcode, owner, name, desc));
+        String key = owner + ":" + name + ":" + desc;
+        MemberMapping mapping = fieldMap.get(key);
+        if (mapping != null) insnList.add(new FieldInsnNode(opcode, mapping.owner(), mapping.name(), remapDescriptor(desc)));
+        else if (owner.equals(modifyName)) insnList.add(new FieldInsnNode(opcode, targetName, name, remapDescriptor(desc)));
+        else insnList.add(new FieldInsnNode(opcode, owner, name, remapDescriptor(desc)));
     }
 
     @Override
     public void visitMethodInsn(int opcode, String owner, String name, String desc, boolean itf) {
-        String key = name + ":" + desc;
-        String newOwner = methodMap.get(key);
-        if (newOwner != null) insnList.add(new MethodInsnNode(opcode, newOwner, name, desc, itf));
-        else if (owner.equals(modifyName)) insnList.add(new MethodInsnNode(opcode, targetName, name, desc, itf));
-        else insnList.add(new MethodInsnNode(opcode, owner, name, desc, itf));
+        String key = owner + ":" + name + ":" + desc;
+        MemberMapping mapping = methodMap.get(key);
+        if (mapping != null) insnList.add(new MethodInsnNode(opcode, mapping.owner(), mapping.name(), remapDescriptor(desc), itf));
+        else if (owner.equals(modifyName)) insnList.add(new MethodInsnNode(opcode, targetName, name, remapDescriptor(desc), itf));
+        else insnList.add(new MethodInsnNode(opcode, owner, name, remapDescriptor(desc), itf));
     }
 
     @Override
     public void visitInvokeDynamicInsn(String name, String desc, Handle bsm, Object... bsmArgs) {
-        insnList.add(new InvokeDynamicInsnNode(name, desc, bsm, bsmArgs));
+        Object[] args = new Object[bsmArgs.length];
+        for (int i = 0; i < bsmArgs.length; i++) args[i] = remapConstant(bsmArgs[i]);
+        insnList.add(new InvokeDynamicInsnNode(name, remapDescriptor(desc), remapHandle(bsm), args));
     }
 
     @Override
@@ -87,8 +90,7 @@ public final class InjectMethodVisitor extends MethodVisitor {
 
     @Override
     public void visitLdcInsn(Object value) {
-        if (value instanceof Type && ((Type) value).getInternalName().equals(modifyName)) value = Type.getObjectType(targetName);
-        insnList.add(new LdcInsnNode(value));
+        insnList.add(new LdcInsnNode(remapConstant(value)));
     }
 
     @Override
@@ -114,13 +116,12 @@ public final class InjectMethodVisitor extends MethodVisitor {
 
     @Override
     public void visitMultiANewArrayInsn(String desc, int dims) {
-        if (desc.contains(modifyName)) desc = desc.replace(modifyName, targetName);
-        insnList.add(new MultiANewArrayInsnNode(desc, dims));
+        insnList.add(new MultiANewArrayInsnNode(remapDescriptor(desc), dims));
     }
 
     @Override
     public void visitTryCatchBlock(Label start, Label end, Label handler, String type) {
-        if (type != null && type.equals(modifyName)) type = targetName;
+        if (type != null) type = remapTypeName(type);
         tryCatchBlocks.add(new TryCatchBlockNode(
                 getLabelNode(start),
                 getLabelNode(end),
@@ -137,11 +138,60 @@ public final class InjectMethodVisitor extends MethodVisitor {
     @Override
     public void visitLocalVariable(String name, String desc, String signature, Label start, Label end, int index) {
         localVariables.add(new LocalVariableNode(
-                name, desc, signature,
+                name, remapDescriptor(desc), remapSignature(signature),
                 getLabelNode(start),
                 getLabelNode(end),
                 index
         ));
+    }
+
+    private String remapDescriptor(String descriptor) {
+        if (descriptor == null || modifyName == null || targetName == null) return descriptor;
+        return descriptor.replace("L" + modifyName + ";", "L" + targetName + ";");
+    }
+
+    private String remapSignature(String signature) {
+        if (signature == null || modifyName == null || targetName == null) return signature;
+        return signature.replace("L" + modifyName + ";", "L" + targetName + ";");
+    }
+
+    private String remapTypeName(String name) {
+        if (name == null || modifyName == null || targetName == null) return name;
+        return name.equals(modifyName) ? targetName : name;
+    }
+
+    private Handle remapHandle(Handle handle) {
+        if (handle == null || modifyName == null || targetName == null || !handle.getOwner().equals(modifyName)) return handle;
+        boolean fieldHandle = handle.getTag() == Opcodes.H_GETFIELD || handle.getTag() == Opcodes.H_GETSTATIC || handle.getTag() == Opcodes.H_PUTFIELD || handle.getTag() == Opcodes.H_PUTSTATIC;
+        String key = handle.getOwner() + ":" + handle.getName() + ":" + handle.getDesc();
+        MemberMapping mapping = fieldHandle ? fieldMap.get(key) : methodMap.get(key);
+        String owner = mapping == null ? targetName : mapping.owner();
+        String name = mapping == null ? handle.getName() : mapping.name();
+        return new Handle(handle.getTag(), owner, name, remapDescriptor(handle.getDesc()), handle.isInterface());
+    }
+
+    private Object remapConstant(Object value) {
+        if (value instanceof Type) {
+            Type type = (Type) value;
+            if (type.getSort() == Type.OBJECT && type.getInternalName().equals(modifyName)) return Type.getObjectType(targetName);
+            if (type.getSort() == Type.ARRAY) return Type.getType(remapDescriptor(type.getDescriptor()));
+            if (type.getSort() == Type.METHOD) return Type.getMethodType(remapDescriptor(type.getDescriptor()));
+            return type;
+        }
+        if (value instanceof Handle) return remapHandle((Handle) value);
+        if (value instanceof ConstantDynamic) {
+            ConstantDynamic dynamic = (ConstantDynamic) value;
+            Object[] args = new Object[dynamic.getBootstrapMethodArgumentCount()];
+            for (int i = 0; i < args.length; i++) args[i] = remapConstant(dynamic.getBootstrapMethodArgument(i));
+            return new ConstantDynamic(dynamic.getName(), remapDescriptor(dynamic.getDescriptor()), remapHandle(dynamic.getBootstrapMethod()), args);
+        }
+        if (value instanceof List) {
+            List<?> source = (List<?>) value;
+            List<Object> result = new ArrayList<>(source.size());
+            for (Object item : source) result.add(remapConstant(item));
+            return result;
+        }
+        return value;
     }
 
     @Override

@@ -5,10 +5,11 @@ import io.byteops.shadow.ShadowUtils;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 @ApiStatus.Internal
 public abstract class DataCacheRegistry {
-    private static DataCacheRegistry instance;
+    private static volatile DataCacheRegistry instance;
 
     public static DataCacheRegistry getInstance() {
         return instance;
@@ -18,10 +19,16 @@ public abstract class DataCacheRegistry {
         if(instance.getClass().equals(ShadowUtils.SHADOW_CACHE_REGISTRY)) DataCacheRegistry.instance = instance;
     }
 
-    protected final Set<ModifyClass> modifyClasses = new HashSet<>();
+    protected final List<ModifyClass> modifyClasses = new CopyOnWriteArrayList<>();
 
     public ModifyClass[] getCache() {
         return modifyClasses.toArray(new ModifyClass[0]);
+    }
+
+    public boolean hasTarget(Class<?> targetClass) {
+        if (targetClass == null) return false;
+        for (ModifyClass modifyClass : modifyClasses) if (modifyClass != null && modifyClass.getTargetClass() != null && modifyClass.getTargetClass().getName().equals(targetClass.getName())) return true;
+        return false;
     }
 
     protected void clear() {
@@ -29,7 +36,8 @@ public abstract class DataCacheRegistry {
     }
 
     public boolean isTargetPath(String className) {
-        for(ModifyClass modifyClass: DataCacheRegistry.instance.getCache()) if(modifyClass.getTargetClass().getName().equals(className)) return true;
+        if (className == null) return false;
+        for(ModifyClass modifyClass: modifyClasses) if(modifyClass != null && modifyClass.getTargetClass() != null && modifyClass.getTargetClass().getName().equals(className)) return true;
         return false;
     }
 }

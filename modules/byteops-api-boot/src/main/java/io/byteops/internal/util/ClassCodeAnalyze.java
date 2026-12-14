@@ -8,14 +8,14 @@ import java.util.*;
 
 @ApiStatus.Internal
 public final class ClassCodeAnalyze {
-    private static final Set<String> IGNORED_CLASSES = Set.of(
+    private static final Set<String> IGNORED_CLASSES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "io/byteops/modify/Arg", "io/byteops/modify/Extend",
             "io/byteops/modify/Local", "io/byteops/modify/Inject",
             "io/byteops/modify/Modify", "io/byteops/modify/Provide",
             "io/byteops/modify/util/At", "io/byteops/modify/util/InjectResult",
             "io/byteops/modify/util/LocalData",
             "io/byteops/modify/util/MethodReference"
-    );
+    )));
 
     public static String[] getClassPathsRecursive(byte[] bytecode, ClassLoader loader, String currentTargetClass) {
         Set<String> visited = new HashSet<>();
@@ -31,6 +31,9 @@ public final class ClassCodeAnalyze {
         for (String path : directPaths) {
             if (IGNORED_CLASSES.contains(path)) continue;
             if (path.startsWith("java/") || path.startsWith("jdk/") || path.startsWith("sun/") || path.startsWith("javax/")) continue;
+            if (path.startsWith("io/byteops/") || path.startsWith("com/google/gson/")
+                    || path.startsWith("org/objectweb/asm/") || path.startsWith("org/jetbrains/")
+                    || path.startsWith("org/intellij/")) continue;
             if (!visited.add(path)) continue;
 
             String binaryName = path.replace('/', '.');
@@ -86,6 +89,21 @@ public final class ClassCodeAnalyze {
                     addType(Type.getReturnType(desc));
                 } else {
                     addType(Type.getType(desc));
+                }
+            }
+
+            private void addConstant(Object value) {
+                if (value instanceof Type) {
+                    addType((Type) value);
+                } else if (value instanceof Handle) {
+                    Handle handle = (Handle) value;
+                    addClassName(handle.getOwner());
+                    addDesc(handle.getDesc());
+                } else if (value instanceof ConstantDynamic) {
+                    ConstantDynamic dynamic = (ConstantDynamic) value;
+                    addDesc(dynamic.getDescriptor());
+                    addConstant(dynamic.getBootstrapMethod());
+                    for (int i = 0; i < dynamic.getBootstrapMethodArgumentCount(); i++) addConstant(dynamic.getBootstrapMethodArgument(i));
                 }
             }
 
@@ -178,13 +196,16 @@ public final class ClassCodeAnalyze {
                     }
 
                     @Override
+                    public void visitLdcInsn(Object value) {
+                        addConstant(value);
+                    }
+
+                    @Override
                     public void visitInvokeDynamicInsn(String name, String descriptor, Handle bootstrapMethodHandle, Object... bootstrapMethodArguments) {
                         addDesc(descriptor);
                         addClassName(bootstrapMethodHandle.getOwner());
-                        for (Object arg : bootstrapMethodArguments) {
-                            if (arg instanceof Type) addType((Type) arg);
-                            if (arg instanceof Handle) addClassName(((Handle) arg).getOwner());
-                        }
+                        addDesc(bootstrapMethodHandle.getDesc());
+                        for (Object arg : bootstrapMethodArguments) addConstant(arg);
                     }
 
                     @Override

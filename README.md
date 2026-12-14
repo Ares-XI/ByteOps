@@ -1,6 +1,6 @@
 # ByteOps (Class file transformer by annotations)
 
-[![Java 9+](https://img.shields.io/badge/Java-9+-blue?style=flat)](https://www.oracle.com/java/technologies/javase/9-documentation.html)
+[![Java 8+](https://img.shields.io/badge/Java-8+-blue?style=flat)](https://www.oracle.com/java/technologies/javase/8-documentation.html)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?style=flat&logo=discord&logoColor=white)](https://discord.gg/H5fX2dmE7)
 
 ---

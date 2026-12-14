@@ -78,6 +78,20 @@ Start method:
 io.byteops.boot.BootManager.init(Instrumentation inst, File[] libs, File[] classpath, BootFlag... args)
 ```
 
+### Stopping:
+
+When ByteOps is no longer needed (for example, before unloading a plugin class loader), call:
+
+```java
+io.byteops.boot.BootManager.shutdown();
+```
+
+This removes the transformer, closes opened JAR files and clears runtime caches. The method is idempotent.
+
+### Native integrity:
+
+Bundled native libraries are verified by SHA-256 (`native/checksums.properties`) before loading. The checksum file must be updated after rebuilding a binary. Release signing should be performed in CI/release infrastructure; private signing keys are not stored in the repository.
+
 ### Flags to start:
 
 | Flag                                        | Description                                                         | Cardinality                                              | Default Value          |
@@ -87,7 +101,7 @@ io.byteops.boot.BootManager.init(Instrumentation inst, File[] libs, File[] class
 | `BootFlag.ConfigName(String name)`          | JSON config filename in JARs with modifications                         | Once (last wins)                                         | `"byte-ops"`           |
 | `BootFlag.BlockedClass(Class<?> classRef)`  | add a class that will be protected from modification                | Multiple(one boot flag(blockedClass) -> +1 blockedClass) | See default list below |
 | `BootFlag.LogParser(boolean b)`             | if `true`, parser will log info about serializing `@Modify classes` | Once (last wins)                                         | `true`                 |
-| `BootFlag.PrintedStrean(PrintStram stream)` | Sets the PrintStream where byteops will write log/warns/errors      | Once (last wins)                                         | `System.out`           |
+| `BootFlag.PrintedStream(PrintStream stream)` | Sets the PrintStream where byteops will write log/warns/errors      | Once (last wins)                                         | `System.out`           |
 
 ### Packages which blocked by default:
 ```

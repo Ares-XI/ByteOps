@@ -8,6 +8,7 @@ import io.byteops.modify.util.MethodReference;
 import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.format.data.ArgumentParameter;
 import io.byteops.internal.format.data.LocalParameter;
+import io.byteops.internal.format.data.MemberMapping;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
 import io.byteops.internal.instrumentation.JarClassLoader;
@@ -28,8 +29,8 @@ public final class Injector {
     private final Class<?> targetClass;
     private final Inject annotation;
     private final InjectMethodVisitor visitor;
-    private final Map<String, String> fieldMap = new HashMap<>();
-    private final Map<String, String> methodMap = new HashMap<>();
+    private final Map<String, MemberMapping> fieldMap = new HashMap<>();
+    private final Map<String, MemberMapping> methodMap = new HashMap<>();
     private final ArgumentParameter[] argumentParams;
     private final LocalParameter[] localParameters;
 
@@ -57,24 +58,30 @@ public final class Injector {
     private void buildFieldMap(ProvideField[] shadowFields, ExtendField[] uniqueFields) {
         String targetName = targetClass.getName().replace('.', '/');
         for (ProvideField sf : shadowFields) {
-            String key = sf.field().getName() + ":" + DescriptorFormat.getDescriptor(sf.field().getType());
-            fieldMap.put(key, targetName);
+            String owner = sf.field().getDeclaringClass().getName().replace('.', '/');
+            String key = owner + ":" + sf.field().getName() + ":" + DescriptorFormat.getDescriptor(sf.field().getType());
+            fieldMap.put(key, new MemberMapping(targetName, sf.field().getName()));
         }
         for (ExtendField uf : uniqueFields) {
-            String key = uf.getField().getName() + ":" + DescriptorFormat.getDescriptor(uf.getField().getType());
-            fieldMap.put(key, targetName);
+            if (uf == null || uf.getField() == null || uf.getTargetName() == null) continue;
+            String owner = uf.getField().getDeclaringClass().getName().replace('.', '/');
+            String key = owner + ":" + uf.getField().getName() + ":" + DescriptorFormat.getDescriptor(uf.getField().getType());
+            fieldMap.put(key, new MemberMapping(targetName, uf.getTargetName()));
         }
     }
 
     private void buildMethodMap(ProvideMethod[] shadowMethods, ExtendMethod[] uniqueMethods) {
         String targetName = targetClass.getName().replace('.', '/');
         for (ProvideMethod sm : shadowMethods) {
-            String key = sm.method().getName() + ":" + DescriptorFormat.getMethodDescriptor(sm.method());
-            methodMap.put(key, targetName);
+            String owner = sm.method().getDeclaringClass().getName().replace('.', '/');
+            String key = owner + ":" + sm.method().getName() + ":" + DescriptorFormat.getMethodDescriptor(sm.method());
+            methodMap.put(key, new MemberMapping(targetName, sm.method().getName()));
         }
         for (ExtendMethod um : uniqueMethods) {
-            String key = um.getMethod().getName() + ":" + DescriptorFormat.getMethodDescriptor(um.getMethod());
-            methodMap.put(key, targetName);
+            if (um == null || um.getMethod() == null) continue;
+            String owner = um.getMethod().getDeclaringClass().getName().replace('.', '/');
+            String key = owner + ":" + um.getMethod().getName() + ":" + DescriptorFormat.getMethodDescriptor(um.getMethod());
+            methodMap.put(key, new MemberMapping(targetName, um.getMethod().getName()));
         }
     }
 
@@ -727,38 +734,52 @@ public final class Injector {
         }
     }
 
-    public void preparing(byte[] classBytes, int index) {
-        this.injectorIndex = index;
+    public boolean preparing(byte[] classBytes, int index) {
+        try {
+            this.injectorIndex = index;
 
-        ClassNode preparedClassNode = new ClassNode();
-        new ClassReader(classBytes).accept(preparedClassNode, ClassReader.SKIP_FRAMES);
-
-        MethodReference targetSig = annotation.method();
-        String targetDesc = DescriptorFormat.getMethodDescriptor(targetSig);
-        preparedTargetMethod = null;
-
-        for (MethodNode method : preparedClassNode.methods) {
-            if (method.name.equals(targetSig.method()) && method.desc.equals(targetDesc)) {
-                preparedTargetMethod = method;
-                break;
+            ClassNode preparedClassNode = new ClassNode();
+            new ClassReader(classBytes).accept(preparedClassNode, ClassReader.SKIP_FRAMES);
+            if (targetClass == null || !preparedClassNode.name.equals(targetClass.getName().replace('.', '/'))) {
+                new ModifyInternalException("inject target class mismatch: " + preparedClassNode.name).printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                return false;
             }
-        }
 
-        if (preparedTargetMethod == null) {
-            new ModifyInternalException("inject target method not found: " + targetSig.method() + targetDesc).printStackTrace(InternalBootManager.getInstance().getPrintStream());
-            return;
-        }
+            MethodReference targetSig = annotation.method();
+            String targetDesc = DescriptorFormat.getMethodDescriptor(targetSig);
+            preparedTargetMethod = null;
 
-        if ((preparedTargetMethod.access & ACC_ABSTRACT) != 0 || (preparedTargetMethod.access & ACC_NATIVE) != 0) {
-            new ModifyInternalException("inject target method is abstract/native: " + targetSig.method() + targetDesc).printStackTrace(InternalBootManager.getInstance().getPrintStream());
-            return;
-        }
+            for (MethodNode method : preparedClassNode.methods) {
+                if (method.name.equals(targetSig.method()) && method.desc.equals(targetDesc)) {
+                    preparedTargetMethod = method;
+                    break;
+                }
+            }
 
-        this.originalMaxLocals = preparedTargetMethod.maxLocals;
-        preparedPoints = findInjectionPoints(preparedTargetMethod);
+            if (preparedTargetMethod == null) {
+                new ModifyInternalException("inject target method not found: " + targetSig.method() + targetDesc).printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                return false;
+            }
+
+            if ((preparedTargetMethod.access & ACC_ABSTRACT) != 0 || (preparedTargetMethod.access & ACC_NATIVE) != 0) {
+                new ModifyInternalException("inject target method is abstract/native: " + targetSig.method() + targetDesc).printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                return false;
+            }
+
+            this.originalMaxLocals = preparedTargetMethod.maxLocals;
+            preparedPoints = findInjectionPoints(preparedTargetMethod);
+            return preparedPoints != null && !preparedPoints.isEmpty();
+        } catch (Throwable t) {
+            t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
+            return false;
+        }
     }
 
     public byte[] inject(byte[] classBytes) {
+        return inject(classBytes, targetClass == null ? null : targetClass.getClassLoader());
+    }
+
+    public byte[] inject(byte[] classBytes, ClassLoader targetLoader) {
         try {
             if (preparedTargetMethod == null || preparedPoints == null || preparedPoints.isEmpty()) return classBytes;
 
@@ -798,7 +819,7 @@ public final class Injector {
                 }
             }
 
-            ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
+            ClassWriter writer = new SafeClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES, targetLoader);
             classNode.accept(writer);
             return writer.toByteArray();
         } catch (Throwable t) {
@@ -814,4 +835,45 @@ public final class Injector {
     public Inject getAnnotation() {
         return annotation;
     }
+
+    private static final class SafeClassWriter extends ClassWriter {
+        private final ClassLoader loader;
+
+        private SafeClassWriter(int flags, ClassLoader loader) {
+            super(flags);
+            this.loader = loader;
+        }
+
+        @Override
+        protected String getCommonSuperClass(String type1, String type2) {
+            try {
+                Class<?> class1 = load(type1);
+                Class<?> class2 = load(type2);
+                if (class1 == null || class2 == null) return "java/lang/Object";
+                if (class1.isAssignableFrom(class2)) return type1;
+                if (class2.isAssignableFrom(class1)) return type2;
+                if (class1.isInterface() || class2.isInterface()) return "java/lang/Object";
+                do {
+                    class1 = class1.getSuperclass();
+                } while (class1 != null && !class1.isAssignableFrom(class2));
+                return class1 == null ? "java/lang/Object" : class1.getName().replace('.', '/');
+            } catch (Throwable t) {
+                return "java/lang/Object";
+            }
+        }
+
+        private Class<?> load(String internalName) {
+            ClassLoader effective = loader;
+            if (effective == null) {
+                JarClassLoader jarClassLoader = JarClassLoader.getInstance();
+                effective = jarClassLoader == null ? ClassLoader.getSystemClassLoader() : jarClassLoader;
+            }
+            try {
+                return Class.forName(internalName.replace('/', '.'), false, effective);
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+    }
+
 }
