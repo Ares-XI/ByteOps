@@ -5,6 +5,8 @@ public enum At {
     RETURN,
 
     INVOKE,
+    BINARY,
+    JUMP,
     NEW,
 
     GET,

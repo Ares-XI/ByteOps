@@ -569,13 +569,19 @@ If target method `static`, `@Inject` method must be `static`.
 
 | Injection Point | In Java Code                                                                        | In JVM Instructions                                             | Is `index` Support |
 |-----------------|-------------------------------------------------------------------------------------|-----------------------------------------------------------------|--------------------|
-| `HEAD`          | before the very beginning of the code                                               | First Instruction                                               | No                 |
+| `HEAD`          | before the very beginning of the code (in constructors, after `super`/`this`)       | First safe instruction                                          | No                 |
 | `RETURN`        | before `return`                                                                     | `RETURN`, `ARETURN`, `IRETURN`, `LRETURN`, `FRETURN`, `DRETURN` | Yes                |
-| `INVOKE`        | before invoke(methods, lamdas, constructors, binary operators, `instanceof`, casts) | see list below                                                  | Yes                |
-| `NEW`           | before `new`, creating primitives                                                   | `NEW`, `NEW_ARRAY`, `NEW_MULTI_ARRAY`                           | Yes                |
-| `GET`           | before `this`, getting local variables, fields, `static` fields, arrays `.lenght`   | see list below                                                  | Yes                |
-| `PUT`           | before setting local variables, fields, `static` fields                             | see list below                                                  | Yes                |
+| `INVOKE`        | before method/constructor/lambda calls                                              | `INVOKEVIRTUAL`, `INVOKESTATIC`, `INVOKESPECIAL`, `INVOKEINTERFACE`, `INVOKEDYNAMIC` | Yes |
+| `BINARY`        | before arithmetic, bitwise, comparison, conversion and cast operations              | see list below                                                  | Yes                |
+| `JUMP`          | before conditional/unconditional jumps and synchronized monitor operations         | see list below                                                  | Yes                |
+| `NEW`           | before `new`, creating arrays                                                       | `NEW`, `NEWARRAY`, `ANEWARRAY`, `MULTIANEWARRAY`                | Yes                |
+| `GET`           | before reads: locals, fields, arrays, constants                                     | see list below                                                  | Yes                |
+| `PUT`           | before writes: locals, fields, arrays                                               | see list below                                                  | Yes                |
 | `THROW`         | before `throw`                                                                      | `ATHROW`                                                        | Yes                |
+
+`priority` is evaluated per injection point: a higher value is executed first. All injectors
+are prepared against the same pre-injection method snapshot, so the number of injectors does
+not change the selected instruction positions.
 
 
 Get instructions:
@@ -640,97 +646,37 @@ INVOKESTATIC
 INVOKESPECIAL
 INVOKEINTERFACE
 INVOKEDYNAMIC
+```
 
-IADD
-ISUB
-IMUL
-IDIV
-IREM
-LADD
-LSUB
-LMUL
-LDIV
-LREM
-FADD
-FSUB
-FMUL
-FDIV
-FREM
-DADD
-DSUB
-DMUL
-DDIV
-DREM
-ISHL
-ISHR
-IUSHR
-LSHL
-LSHR
-LUSHR
-IAND
-IOR
-IXOR
-LAND
-LOR
-LXOR
+Binary instructions:
+```
+IADD ISUB IMUL IDIV IREM INEG
+LADD LSUB LMUL LDIV LREM LNEG
+FADD FSUB FMUL FDIV FREM FNEG
+DADD DSUB DMUL DDIV DREM DNEG
+ISHL ISHR IUSHR LSHL LSHR LUSHR
+IAND IOR IXOR LAND LOR LXOR
+LCMP FCMPL FCMPG DCMPL DCMPG
+I2L I2F I2D I2B I2C I2S
+L2I L2F L2D F2I F2L F2D D2I D2L D2F
+CHECKCAST INSTANCEOF
+```
 
-CHECKCAST
-INSTANCEOF
-
-IFEQ
-IFNE
-IFLT
-IFGE
-IFGT
-IFLE
-IF_ICMPEQ
-IF_ICMPNE
-IF_ICMPLT
-IF_ICMPGE
-IF_ICMPGT
-IF_ICMPLE
-IF_ACMPEQ
-IF_ACMPNE
-IFNULL
-IFNONNULL
-LCMP
-FCMPL
-FCMPG
-DCMPL
-DCMPG
-
-GOTO
-TABLESWITCH
-LOOKUPSWITCH
-RETURN
-ARETURN
-IRETURN
-LRETURN
-FRETURN
-DRETURN
-JSR
-RET
-
-I2L
-I2F
-I2D
-I2B
-I2C
-I2S
-L2I
-L2F
-L2D
-F2I
-F2L
-F2D
-D2I
-D2L
-D2F
+Jump instructions:
+```
+IFEQ IFNE IFLT IFGE IFGT IFLE
+IF_ICMPEQ IF_ICMPNE IF_ICMPLT
+IF_ICMPGE IF_ICMPGT IF_ICMPLE
+IF_ACMPEQ IF_ACMPNE IFNULL IFNONNULL
+GOTO JSR TABLESWITCH LOOKUPSWITCH
+MONITORENTER MONITOREXIT
 ```
 
 > **Note.**
-> Don't do inline inject, because JVM stack can return wrong type, and code cause `VerifyError`. 
-> To currently inject code: compile method, watch instructions, select current point and inject before that point.
+> ByteOps uses ASM `Analyzer` to preserve the operand stack around an injection. If the selected
+> instruction has a non-empty stack, the stack values are saved to temporary local slots, the
+> injector is executed with an empty stack, and the values are restored before the original
+> instruction. This keeps the original instruction position and avoids most `VerifyError`s.
 
 ### Argument:
 

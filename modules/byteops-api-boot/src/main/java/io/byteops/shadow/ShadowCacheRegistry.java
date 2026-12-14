@@ -10,7 +10,7 @@ import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
 import io.byteops.internal.format.functional.ExtendField;
 import io.byteops.internal.format.functional.ExtendMethod;
-import io.byteops.internal.format.functional.Injector;
+import io.byteops.internal.format.functional.inject.Injector;
 import io.byteops.internal.format.functional.InterfaceImplementation;
 import io.byteops.internal.instrumentation.DataCacheRegistry;
 import io.byteops.internal.instrumentation.JarClassLoader;

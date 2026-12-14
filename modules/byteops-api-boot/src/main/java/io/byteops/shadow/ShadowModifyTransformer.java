@@ -5,15 +5,14 @@ import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.format.ModifyClass;
 import io.byteops.internal.format.functional.ExtendField;
 import io.byteops.internal.format.functional.ExtendMethod;
-import io.byteops.internal.format.functional.Injector;
+import io.byteops.internal.format.functional.inject.InjectionEngine;
+import io.byteops.internal.format.functional.inject.Injector;
 import io.byteops.internal.format.functional.InterfaceImplementation;
 import io.byteops.internal.instrumentation.DataCacheRegistry;
 import io.byteops.internal.instrumentation.JarClassLoader;
 import io.byteops.internal.instrumentation.FormatModifyTransformer;
 import io.byteops.internal.util.ClassCodeAnalyze;
 import io.byteops.internal.util.ClassLoaderExtend;
-import io.byteops.internal.util.DescriptorFormat;
-import io.byteops.modify.util.MethodReference;
 
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
@@ -69,8 +68,7 @@ final class ShadowModifyTransformer extends FormatModifyTransformer implements C
         ensureLoaderInitialized(loader);
 
         byte[] original = bytecode;
-        List<Injector> injectMethods = new ArrayList<>();
-        Map<String, Integer> injectionCounts = new HashMap<>();
+        List<Injector> injectors = new ArrayList<>();
 
         for (ModifyClass modifyClass : cache.getCache()) {
             if (modifyClass == null || modifyClass.getTargetClass() == null) continue;
@@ -92,31 +90,15 @@ final class ShadowModifyTransformer extends FormatModifyTransformer implements C
                 for (ExtendMethod extendMethod : modifyClass.getExtendMethods()) bytecode = extendMethod.modify(bytecode);
                 for (InterfaceImplementation implementation : modifyClass.getImplementations()) bytecode = implementation.modify(bytecode);
 
-                for (Injector inject : modifyClass.getInjectors()) {
-                    MethodReference injectSig = inject.getAnnotation().method();
-                    String key = injectSig.method() + ":" + DescriptorFormat.getMethodDescriptor(injectSig);
-                    int currentCount = injectionCounts.containsKey(key) ? injectionCounts.get(key) : 0;
-                    if (!inject.preparing(bytecode, currentCount)) continue;
-                    injectMethods.add(inject);
-                    injectionCounts.put(key, currentCount + 1);
-                }
+                for (Injector inject : modifyClass.getInjectors()) if (inject != null) injectors.add(inject);
             } catch (Throwable t) {
                 log("failed to prepare modification " + modifyClass.getModifyClass().getName() + " for " + className, t);
                 return original;
             }
         }
 
-        injectMethods.sort(Comparator.comparingInt(Injector::getPriority));
-        for (Injector injectMethod : injectMethods) {
-            try {
-                bytecode = injectMethod.inject(bytecode, loader);
-            } catch (Throwable t) {
-                log("failed to inject " + injectMethod.getAnnotation().method(), t);
-                return original;
-            }
-        }
-
-        return bytecode;
+        if (injectors.isEmpty()) return bytecode;
+        return InjectionEngine.apply(bytecode, injectors, loader);
     }
 
 

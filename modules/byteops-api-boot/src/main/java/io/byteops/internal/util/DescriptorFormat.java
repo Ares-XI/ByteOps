@@ -26,23 +26,6 @@ public final class DescriptorFormat {
         return access;
     }
 
-    public static int getMethodAccess(java.lang.reflect.Method method) {
-        int modifiers = method.getModifiers();
-        int access = 0;
-
-        if (Modifier.isPublic(modifiers)) access |= Opcodes.ACC_PUBLIC;
-        if (Modifier.isPrivate(modifiers)) access |= Opcodes.ACC_PRIVATE;
-        if (Modifier.isProtected(modifiers)) access |= Opcodes.ACC_PROTECTED;
-        if (Modifier.isStatic(modifiers)) access |= Opcodes.ACC_STATIC;
-        if (Modifier.isFinal(modifiers)) access |= Opcodes.ACC_FINAL;
-        if (Modifier.isSynchronized(modifiers)) access |= Opcodes.ACC_SYNCHRONIZED;
-        if (Modifier.isNative(modifiers)) access |= Opcodes.ACC_NATIVE;
-        if (Modifier.isAbstract(modifiers)) access |= Opcodes.ACC_ABSTRACT;
-        if (Modifier.isStrict(modifiers)) access |= Opcodes.ACC_STRICT;
-
-        return access;
-    }
-
     public static String getMethodDescriptor(MethodReference signature) {
         return getMethodDescriptor(signature.parameters(), signature.result());
     }

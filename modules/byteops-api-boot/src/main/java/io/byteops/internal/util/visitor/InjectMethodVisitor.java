@@ -161,7 +161,7 @@ public final class InjectMethodVisitor extends MethodVisitor {
     }
 
     private Handle remapHandle(Handle handle) {
-        if (handle == null || modifyName == null || targetName == null || !handle.getOwner().equals(modifyName)) return handle;
+        if (handle == null || targetName == null || !handle.getOwner().equals(modifyName)) return handle;
         boolean fieldHandle = handle.getTag() == Opcodes.H_GETFIELD || handle.getTag() == Opcodes.H_GETSTATIC || handle.getTag() == Opcodes.H_PUTFIELD || handle.getTag() == Opcodes.H_PUTSTATIC;
         String key = handle.getOwner() + ":" + handle.getName() + ":" + handle.getDesc();
         MemberMapping mapping = fieldHandle ? fieldMap.get(key) : methodMap.get(key);

@@ -4,9 +4,6 @@ import org.jetbrains.annotations.ApiStatus;
 
 import java.util.Objects;
 
-/**
- * Maps a member reference from a modify class to the corresponding member in the target class.
- */
 @ApiStatus.Internal
 public final class MemberMapping {
     private final String owner;
