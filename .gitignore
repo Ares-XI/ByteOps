@@ -3,6 +3,8 @@ target/
 !**/src/main/**/target/
 !**/src/test/**/target/
 modules/test/dependency-reduced-pom.xml
+audit.md
+handoff.md
 
 ### IntelliJ IDEA ###
 .idea/modules.xml
