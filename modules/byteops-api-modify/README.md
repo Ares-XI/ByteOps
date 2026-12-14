@@ -63,19 +63,19 @@ Maven:
 <dependency>
     <groupId>com.github.Ares-XI.ByteOps</groupId>
     <artifactId>byteops-api-modify</artifactId>
-    <version>v1.0.0-alpha.1</version>
+    <version>v1.0.0-alpha.2</version>
     <scope>provided</scope>
 </dependency>
 ```
 
 Gradle(groovy):
 ```groovy
-compileOnly 'com.github.Ares-XI.ByteOps:byteops-api-modify:v1.0.0-alpha.1'
+compileOnly 'com.github.Ares-XI.ByteOps:byteops-api-modify:v1.0.0-alpha.2'
 ```
 
 Gradle(kotlin script)
 ```kotlin
-compileOnly("com.github.Ares-XI.ByteOps:byteops-api-modify:v1.0.0-alpha.1")
+compileOnly("com.github.Ares-XI.ByteOps:byteops-api-modify:v1.0.0-alpha.2")
 ```
 
 [**Back to info**](#info)

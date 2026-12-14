@@ -48,19 +48,19 @@ Maven:
 <dependency>
     <groupId>com.github.Ares-XI.ByteOps</groupId>
     <artifactId>byteops-api-boot</artifactId>
-    <version>v1.0.0-alpha.1</version>
+    <version>v1.0.0-alpha.2</version>
     <scope>compile</scope>
 </dependency>
 ```
 
 Gradle(groovy):
 ```groovy
-implementation 'com.github.Ares-XI.ByteOps:byteops-api-boot:v1.0.0-alpha.1'
+implementation 'com.github.Ares-XI.ByteOps:byteops-api-boot:v1.0.0-alpha.2'
 ```
 
 Gradle(kotlin script)
 ```kotlin
-implementation("com.github.Ares-XI.ByteOps:byteops-api-boot:v1.0.0-alpha.1")
+implementation("com.github.Ares-XI.ByteOps:byteops-api-boot:v1.0.0-alpha.2")
 ```
 
 ---
