@@ -12,6 +12,7 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TryCatchBlockNode;
 import org.objectweb.asm.tree.analysis.BasicValue;
 import org.objectweb.asm.tree.analysis.Frame;
 
@@ -102,6 +103,8 @@ public final class InjectionEngine {
             }
         }
 
+        Map<AbstractInsnNode, InsnList> insertions = new LinkedHashMap<>();
+        List<TryCatchBlockNode> handlers = new ArrayList<>();
         for (Map.Entry<AbstractInsnNode, List<PreparedInjector>> entry : anchors.entrySet()) {
             List<PreparedInjector> atPoint = entry.getValue();
             atPoint.sort(new Comparator<PreparedInjector>() {
@@ -120,10 +123,15 @@ public final class InjectionEngine {
                     continue;
                 }
                 combined.add(snippet.instructions);
-                if (snippet.tryCatchBlock != null) targetMethod.tryCatchBlocks.add(snippet.tryCatchBlock);
+                if (snippet.tryCatchBlock != null) handlers.add(snippet.tryCatchBlock);
             }
-            if (combined.size() > 0) targetMethod.instructions.insertBefore(entry.getKey(), combined);
+            if (combined.size() > 0) insertions.put(entry.getKey(), combined);
         }
+
+        for (Map.Entry<AbstractInsnNode, InsnList> insertion : insertions.entrySet()) {
+            targetMethod.instructions.insertBefore(insertion.getKey(), insertion.getValue());
+        }
+        targetMethod.tryCatchBlocks.addAll(handlers);
     }
 
     private static AbstractInsnNode resolvePoint(AbstractInsnNode point, MethodFrameAnalyzer frames) {

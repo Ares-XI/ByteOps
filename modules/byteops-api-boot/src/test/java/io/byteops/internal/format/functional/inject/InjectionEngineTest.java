@@ -53,6 +53,7 @@ class InjectionEngineTest {
             addClass(out, ConstructorMixin.class);
             addClass(out, ConstructorArgMixin.class);
             addClass(out, StaticMixin.class);
+            addClass(out, WidenMixin.class);
         }
 
         classLoader = new TestJarClassLoader();
@@ -214,6 +215,29 @@ class InjectionEngineTest {
         assertEquals(2, generatedInt(target, null, "floorHits"));
     }
 
+    @Test
+    void injectorKeepsItsAnchorWhenEarlierInjectorInsertsCode() throws Exception {
+        ExtendField laddHits = new ExtendField(WidenMixin.class.getDeclaredField("laddHits"), Target.class);
+        ExtendField conversionHits = new ExtendField(WidenMixin.class.getDeclaredField("conversionHits"), Target.class);
+        byte[] targetBytes = laddHits.modify(readClassBytes(Target.class));
+        targetBytes = conversionHits.modify(targetBytes);
+        List<Injector> injectors = new ArrayList<>();
+        injectors.add(injectorOf(WidenMixin.class.getDeclaredMethod("onAdd"), laddHits, conversionHits));
+        injectors.add(injectorOf(WidenMixin.class.getDeclaredMethod("onConversion"), laddHits, conversionHits));
+        byte[] transformed = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
+
+        Class<?> target = new ChildLoader(transformed).loadClass(Target.class.getName());
+        Object instance = target.getDeclaredConstructor().newInstance();
+
+        assertEquals(4, target.getMethod("widen", int.class, long.class).invoke(instance, 1, 3L));
+        assertEquals(1, generatedInt(target, instance, "laddHits"));
+        assertEquals(1, generatedInt(target, instance, "conversionHits"));
+    }
+    private static Injector injectorOf(Method method, ExtendField... extendFields) {
+        return new Injector(method, Target.class,
+                new ProvideField[0], extendFields, new ProvideMethod[0],
+                new ExtendMethod[0], new ArgumentParameter[0], new LocalParameter[0]);
+    }
     private static int generatedInt(Class<?> target, Object instance, String prefix) throws Exception {
         Field field = generatedField(target, prefix);
         return ((Number) field.get(instance)).intValue();
@@ -382,6 +406,23 @@ class InjectionEngineTest {
     }
 
     @Modify(Target.class)
+    public abstract static class WidenMixin {
+        @Extend private int laddHits;
+        @Extend private int conversionHits;
+
+        @Inject(at = At.BINARY, index = 1, method = @MethodReference(method = "widen", parameters = {int.class, long.class}, result = int.class))
+        private InjectResult<Void> onAdd() {
+            laddHits++;
+            return InjectResult.pass();
+        }
+
+        @Inject(at = At.BINARY, index = 2, method = @MethodReference(method = "widen", parameters = {int.class, long.class}, result = int.class))
+        private InjectResult<Void> onConversion() {
+            conversionHits++;
+            return InjectResult.pass();
+        }
+    }
+    @Modify(Target.class)
     public abstract static class BadMixin {
         @Inject(at = At.HEAD, method = @MethodReference(method = "missing"))
         private InjectResult<Void> bad() {
@@ -408,6 +449,9 @@ class InjectionEngineTest {
             return a + b;
         }
 
+        public int widen(int a, long b) {
+            return (int) (a + b);
+        }
         public int jump(int a) {
             if (a > 0) return a;
             return -a;

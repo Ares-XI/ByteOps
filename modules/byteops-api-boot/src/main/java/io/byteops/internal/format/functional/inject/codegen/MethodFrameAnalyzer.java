@@ -2,7 +2,6 @@ package io.byteops.internal.format.functional.inject.codegen;
 
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.FrameNode;
-import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.LineNumberNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -12,13 +11,26 @@ import org.objectweb.asm.tree.analysis.BasicInterpreter;
 import org.objectweb.asm.tree.analysis.BasicValue;
 import org.objectweb.asm.tree.analysis.Frame;
 
+import java.util.IdentityHashMap;
+import java.util.Map;
+
+/**
+ * Frames of a target method, bound to instruction identities.
+ *
+ * The analyzed instruction list is mutated while injectors are emitted, therefore a frame
+ * must never be looked up by the current position of an instruction inside the list:
+ * inserting injector code shifts every later index and yields a frame of another
+ * instruction (or no frame at all), which silently drops or corrupts other injectors.
+ */
 public final class MethodFrameAnalyzer {
-    private final InsnList instructions;
-    private final Frame<BasicValue>[] frames;
+    private final Map<AbstractInsnNode, Frame<BasicValue>> frames;
 
     private MethodFrameAnalyzer(MethodNode method, Frame<BasicValue>[] frames) {
-        this.instructions = method.instructions;
-        this.frames = frames;
+        this.frames = new IdentityHashMap<AbstractInsnNode, Frame<BasicValue>>();
+        AbstractInsnNode insn = method.instructions.getFirst();
+        for (int index = 0; insn != null; index++, insn = insn.getNext()) {
+            if (index < frames.length) this.frames.put(insn, frames[index]);
+        }
     }
 
     public static MethodFrameAnalyzer analyze(String owner, MethodNode method) throws AnalyzerException {
@@ -28,9 +40,7 @@ public final class MethodFrameAnalyzer {
     }
 
     public Frame<BasicValue> frame(AbstractInsnNode insn) {
-        int index = instructions.indexOf(insn);
-        if (index < 0 || index >= frames.length) return null;
-        return frames[index];
+        return insn == null ? null : frames.get(insn);
     }
 
     public boolean isEmpty(AbstractInsnNode insn) {
