@@ -3,6 +3,9 @@ package io.byteops.internal.format.functional;
 import io.byteops.internal.InternalBootManager;
 import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.exceptions.ModifyInternalException;
+import io.byteops.internal.format.marker.MarkerFlags;
+import io.byteops.internal.format.marker.MarkerResolver;
+import io.byteops.internal.format.marker.MemberKind;
 import io.byteops.internal.util.MemberMapping;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
@@ -23,13 +26,16 @@ final class ExtendMethodProcessor {
     private final String sourceOwner;
     private final String targetOwner;
     private final byte[] sourceClassBytes;
+    private final MarkerFlags markers;
+    private volatile Throwable preparationError;
 
     private final Map<MemberKey, MemberMapping> fieldTargets = new HashMap<>();
     private final Map<MemberKey, String> methodTargets = new HashMap<>();
 
-    ExtendMethodProcessor(Method sourceMethod, Class<?> targetClass, ProvideField[] provideFields, ExtendField[] extendFields, ProvideMethod[] provideMethods) {
+    ExtendMethodProcessor(Method sourceMethod, Class<?> targetClass, ProvideField[] provideFields, ExtendField[] extendFields, ProvideMethod[] provideMethods, MarkerFlags markers) {
         this.sourceMethod = sourceMethod;
         this.targetClass = targetClass;
+        this.markers = markers == null ? MarkerFlags.EMPTY : markers;
         this.sourceOwner = sourceMethod == null ? null : internalName(sourceMethod.getDeclaringClass());
         this.targetOwner = targetClass == null ? null : internalName(targetClass);
 
@@ -48,6 +54,7 @@ final class ExtendMethodProcessor {
             if (provideFields != null) for (ProvideField field : provideFields) addFieldTarget(field.field());
             if (extendFields != null) for (ExtendField field : extendFields) addFieldTarget(field);
         } catch (Throwable t) {
+            this.preparationError = t;
             log("failed to prepare member mappings for " + sourceMethod, t);
         }
     }
@@ -66,14 +73,9 @@ final class ExtendMethodProcessor {
 
     byte[] apply(byte[] targetClassBytes) {
         if (targetClassBytes == null || targetClassBytes.length == 0) return targetClassBytes;
-        if (targetClass == null || targetOwner == null) {
-            log("target class is unavailable for " + sourceMethod, null);
-            return targetClassBytes;
-        }
-        if (sourceClassBytes == null) {
-            log("source bytecode is unavailable for " + sourceMethod, null);
-            return targetClassBytes;
-        }
+        if (preparationError != null) throw new ModifyInternalException(preparationError, "failed to prepare @Extend method " + sourceMethod);
+        if (targetClass == null || targetOwner == null) throw new ModifyInternalException("target class is unavailable for " + sourceMethod);
+        if (sourceClassBytes == null) throw new ModifyInternalException("source bytecode is unavailable for " + sourceMethod);
 
         try {
             ClassReader targetReader = new ClassReader(targetClassBytes);
@@ -101,15 +103,21 @@ final class ExtendMethodProcessor {
             Set<String> visiting = new HashSet<>();
             remapMethod(template, sourceNode, helpers, visiting);
 
+            if (!markers.isEmpty()) template.access = markers.apply(template.access);
+            MarkerResolver.validateAccess(MemberKind.METHOD, template.access, targetOwner + "." + template.name + template.desc);
+
             targetNode.methods.add(template);
             for (MethodNode helper : helpers.values()) if (findMethod(targetNode, helper.name, helper.desc) == null) targetNode.methods.add(helper);
 
             ClassWriter writer = new ClassWriter(targetReader, 0);
             targetNode.accept(writer);
             return writer.toByteArray();
+        } catch (ModifyFormatException | ModifyInternalException e) {
+            log("failed to extend method " + sourceMethod + " in " + targetOwner, e);
+            throw e;
         } catch (Throwable t) {
             log("failed to extend method " + sourceMethod + " in " + targetOwner, t);
-            return targetClassBytes;
+            throw new ModifyInternalException(t, "failed to extend method " + sourceMethod + " in " + targetOwner);
         }
     }
 

@@ -6,6 +6,7 @@ import io.byteops.internal.format.functional.inject.Injector;
 import io.byteops.internal.format.functional.InterfaceImplementation;
 import io.byteops.internal.format.functional.ExtendField;
 import io.byteops.internal.format.functional.ExtendMethod;
+import io.byteops.internal.format.marker.MarkerModifier;
 import org.jetbrains.annotations.ApiStatus;
 
 @ApiStatus.Internal
@@ -18,6 +19,7 @@ public final class ModifyClass {
     private final ExtendMethod[] extendMethods;
     private final Injector[] injectMethods;
     private final InterfaceImplementation[] implementations;
+    private final MarkerModifier markers;
 
     public ModifyClass(
             Class<?> modifyClass,
@@ -27,7 +29,8 @@ public final class ModifyClass {
             ProvideMethod[] provideMethods,
             ExtendMethod[] extendMethods,
             Injector[] injectMethods,
-            InterfaceImplementation[] interfaceImplementations
+            InterfaceImplementation[] interfaceImplementations,
+            MarkerModifier markers
     ) {
         this.modifyClass = modifyClass;
         this.targetClass = targetClass;
@@ -37,6 +40,7 @@ public final class ModifyClass {
         this.extendMethods = extendMethods;
         this.injectMethods = injectMethods;
         this.implementations = interfaceImplementations;
+        this.markers = markers == null ? MarkerModifier.EMPTY : markers;
     }
 
     public Class<?> getModifyClass() {
@@ -69,5 +73,9 @@ public final class ModifyClass {
 
     public InterfaceImplementation[] getImplementations() {
         return implementations;
+    }
+
+    public MarkerModifier getMarkers() {
+        return markers;
     }
 }

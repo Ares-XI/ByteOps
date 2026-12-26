@@ -1,10 +1,8 @@
 package io.byteops.internal.format.functional.inject.codegen;
 
 import io.byteops.internal.InternalBootManager;
-import io.byteops.internal.format.data.ArgumentParameter;
 import io.byteops.internal.format.functional.inject.InjectionSnippet;
 import io.byteops.internal.format.functional.inject.Injector;
-import io.byteops.internal.format.data.LocalParameter;
 import io.byteops.internal.util.DescriptorFormat;
 import io.byteops.modify.Arg;
 import io.byteops.modify.Local;
@@ -26,29 +24,27 @@ import org.objectweb.asm.tree.analysis.Frame;
 import java.io.PrintStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Parameter;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 import static org.objectweb.asm.Opcodes.*;
 
 public final class InjectionEmitter {
     private static final String INJECT_RESULT = "io/byteops/modify/util/InjectResult";
 
-    private final Injector injector;
     private final Method method;
     private final Class<?> targetClass;
     private final String injectorName;
     private final int baseSlot;
+    private final int[] localSlots;
 
-    public InjectionEmitter(Injector injector, String injectorName, int baseSlot) {
-        this.injector = injector;
+    public InjectionEmitter(Injector injector, String injectorName, int baseSlot, int[] localSlots) {
         this.method = injector.getMethod();
         this.targetClass = injector.getTargetClass();
         this.injectorName = injectorName;
         this.baseSlot = baseSlot;
+        this.localSlots = localSlots == null ? new int[0] : localSlots;
     }
 
     public InjectionSnippet buildSimple(MethodNode targetMethod) {
@@ -65,7 +61,7 @@ public final class InjectionEmitter {
         tryBlock.add(tryStart);
         tryBlock.add(callCode);
         tryBlock.add(new VarInsnNode(ASTORE, baseSlot));
-        addLocalUpdateLogic(tryBlock, targetMethod);
+        addLocalUpdateLogic(tryBlock);
         tryBlock.add(new VarInsnNode(ALOAD, baseSlot));
         tryBlock.add(new MethodInsnNode(INVOKEVIRTUAL, INJECT_RESULT, "isStop", "()Z", false));
         tryBlock.add(new JumpInsnNode(IFEQ, continueLabel));
@@ -115,12 +111,10 @@ public final class InjectionEmitter {
 
         InsnList tryBlock = new InsnList();
         tryBlock.add(tryStart);
-        for (SpilledValue value : spilled) {
-            tryBlock.add(new VarInsnNode(getStoreOpcode(value.type), value.slot));
-        }
+        for (SpilledValue value : spilled) tryBlock.add(new VarInsnNode(getStoreOpcode(value.type), value.slot));
         tryBlock.add(callCode);
         tryBlock.add(new VarInsnNode(ASTORE, baseSlot));
-        addLocalUpdateLogic(tryBlock, targetMethod);
+        addLocalUpdateLogic(tryBlock);
         tryBlock.add(new VarInsnNode(ALOAD, baseSlot));
         tryBlock.add(new MethodInsnNode(INVOKEVIRTUAL, INJECT_RESULT, "isStop", "()Z", false));
         tryBlock.add(new JumpInsnNode(IFEQ, continueLabel));
@@ -159,7 +153,7 @@ public final class InjectionEmitter {
         if (!isVoid) tryBlock.add(new VarInsnNode(getStoreOpcode(returnType), returnValueSlot));
         tryBlock.add(callCode);
         tryBlock.add(new VarInsnNode(ASTORE, baseSlot));
-        addLocalUpdateLogic(tryBlock, targetMethod);
+        addLocalUpdateLogic(tryBlock);
         tryBlock.add(new VarInsnNode(ALOAD, baseSlot));
         tryBlock.add(new MethodInsnNode(INVOKEVIRTUAL, INJECT_RESULT, "isStop", "()Z", false));
         tryBlock.add(new JumpInsnNode(IFEQ, continueLabel));
@@ -175,7 +169,6 @@ public final class InjectionEmitter {
 
         return new InjectionSnippet(tryBlock, new TryCatchBlockNode(tryStart, tryEnd, catchStart, "java/lang/Throwable"));
     }
-
 
     public InjectionSnippet buildThrow(MethodNode targetMethod) {
         Type returnType = Type.getReturnType(targetMethod.desc);
@@ -194,7 +187,7 @@ public final class InjectionEmitter {
         tryBlock.add(new VarInsnNode(ASTORE, exceptionSlot));
         tryBlock.add(callCode);
         tryBlock.add(new VarInsnNode(ASTORE, baseSlot));
-        addLocalUpdateLogic(tryBlock, targetMethod);
+        addLocalUpdateLogic(tryBlock);
         tryBlock.add(new VarInsnNode(ALOAD, baseSlot));
         tryBlock.add(new MethodInsnNode(INVOKEVIRTUAL, INJECT_RESULT, "isStop", "()Z", false));
         tryBlock.add(new JumpInsnNode(IFEQ, restoreLabel));
@@ -211,7 +204,6 @@ public final class InjectionEmitter {
 
         return new InjectionSnippet(tryBlock, new TryCatchBlockNode(tryStart, tryEnd, catchStart, "java/lang/Throwable"));
     }
-
 
     private InsnList buildCatchBlock(int throwableSlot) {
         InsnList catchBlock = new InsnList();
@@ -232,23 +224,17 @@ public final class InjectionEmitter {
         if (!targetStatic && !injectorStatic) callCode.add(new VarInsnNode(ALOAD, 0));
 
         int base = targetStatic ? 0 : 1;
-        ArgumentParameter[] args = injector.getArgumentParameters();
-        if (args != null) {
-            for (ArgumentParameter ap : args) {
-                int idx = ap.parameter().getAnnotation(Arg.class).value();
-                int paramIndex = DescriptorFormat.getParamIndex(targetMethod, idx, base);
-                callCode.add(new VarInsnNode(DescriptorFormat.getLoadOpcode(ap.parameter().getType()), paramIndex));
+        for (Parameter parameter : method.getParameters()) {
+            Arg argument = parameter.getAnnotation(Arg.class);
+            int slot;
+            if (argument != null) {
+                slot = DescriptorFormat.getParamIndex(targetMethod, argument.value(), base);
+            } else {
+                Local local = parameter.getAnnotation(Local.class);
+                if (local == null) throw new IllegalStateException("unvalidated injector parameter: " + parameter);
+                slot = localSlots[local.value()];
             }
-        }
-
-        LocalParameter[] locals = injector.getLocalParameters();
-        if (locals != null) {
-            for (LocalParameter lp : locals) {
-                int localIndex = lp.parameter().getAnnotation(Local.class).value();
-                int rawSlot = resolveLocalSlot(targetMethod, localIndex);
-                if (rawSlot == -1) continue;
-                callCode.add(new VarInsnNode(DescriptorFormat.getLoadOpcode(lp.parameter().getType()), rawSlot));
-            }
+            callCode.add(new VarInsnNode(DescriptorFormat.getLoadOpcode(parameter.getType()), slot));
         }
 
         callCode.add(new MethodInsnNode(
@@ -261,52 +247,14 @@ public final class InjectionEmitter {
         return callCode;
     }
 
-    private int resolveLocalSlot(MethodNode targetMethod, int localIndex) {
-        if (targetMethod.localVariables == null || targetMethod.localVariables.isEmpty()) {
-            log("No LocalVariableTable in " + targetMethod.name + ". Compile with -g.");
-            return -1;
-        }
+    private void addLocalUpdateLogic(InsnList tryBlock) {
+        for (Parameter parameter : method.getParameters()) {
+            Local local = parameter.getAnnotation(Local.class);
+            if (local == null) continue;
 
-        boolean isStatic = (targetMethod.access & ACC_STATIC) != 0;
-        Type[] argTypes = Type.getArgumentTypes(targetMethod.desc);
-        int argsEndSlot = isStatic ? 0 : 1;
-        for (Type argType : argTypes) argsEndSlot += argType.getSize();
-
-        List<org.objectweb.asm.tree.LocalVariableNode> userLocals = new ArrayList<>();
-        for (org.objectweb.asm.tree.LocalVariableNode lvn : targetMethod.localVariables) {
-            if (lvn.index >= argsEndSlot) userLocals.add(lvn);
-        }
-
-        Set<Integer> seenSlots = new HashSet<>();
-        List<org.objectweb.asm.tree.LocalVariableNode> uniqueLocals = new ArrayList<>();
-        for (org.objectweb.asm.tree.LocalVariableNode lvn : userLocals) {
-            if (seenSlots.add(lvn.index)) uniqueLocals.add(lvn);
-        }
-        uniqueLocals.sort(new Comparator<org.objectweb.asm.tree.LocalVariableNode>() {
-            @Override
-            public int compare(org.objectweb.asm.tree.LocalVariableNode left, org.objectweb.asm.tree.LocalVariableNode right) {
-                return Integer.compare(left.index, right.index);
-            }
-        });
-
-        if (localIndex < 0 || localIndex >= uniqueLocals.size()) {
-            log("@Local(" + localIndex + ") out of bounds in " + targetMethod.name);
-            return -1;
-        }
-        return uniqueLocals.get(localIndex).index;
-    }
-
-
-    private void addLocalUpdateLogic(InsnList tryBlock, MethodNode targetMethod) {
-        LocalParameter[] locals = injector.getLocalParameters();
-        if (locals == null) return;
-
-        for (LocalParameter lp : locals) {
-            int localIndex = lp.parameter().getAnnotation(Local.class).value();
-            int rawSlot = resolveLocalSlot(targetMethod, localIndex);
-            if (rawSlot == -1) continue;
-
-            Type paramType = Type.getType(lp.parameter().getType());
+            int localIndex = local.value();
+            int rawSlot = localSlots[localIndex];
+            Type paramType = Type.getType(parameter.getType());
             tryBlock.add(new VarInsnNode(ALOAD, baseSlot));
             tryBlock.add(new IntInsnNode(SIPUSH, localIndex));
             tryBlock.add(new MethodInsnNode(INVOKEVIRTUAL, INJECT_RESULT, "hasLocalUpdate", "(I)Z", false));

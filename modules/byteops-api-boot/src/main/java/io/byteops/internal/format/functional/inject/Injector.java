@@ -1,9 +1,8 @@
 package io.byteops.internal.format.functional.inject;
 
 import io.byteops.internal.InternalBootManager;
+import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.exceptions.ModifyInternalException;
-import io.byteops.internal.format.data.ArgumentParameter;
-import io.byteops.internal.format.data.LocalParameter;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
 import io.byteops.internal.format.functional.*;
@@ -15,7 +14,6 @@ import io.byteops.internal.util.visitor.InjectMethodVisitor;
 import io.byteops.modify.Arg;
 import io.byteops.modify.Inject;
 import io.byteops.modify.Local;
-import io.byteops.modify.util.At;
 import io.byteops.modify.util.InjectResult;
 import io.byteops.modify.util.MethodReference;
 import org.jetbrains.annotations.ApiStatus;
@@ -23,13 +21,16 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.io.PrintStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Parameter;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -46,16 +47,12 @@ public final class Injector {
     private final MethodNode injectorTemplate;
     private final Map<String, MemberMapping> fieldMap = new HashMap<>();
     private final Map<String, MemberMapping> methodMap = new HashMap<>();
-    private final ArgumentParameter[] argumentParams;
-    private final LocalParameter[] localParameters;
 
 
-    public Injector(java.lang.reflect.Method method, Class<?> targetClass, ProvideField[] provideFields, ExtendField[] extendFields, ProvideMethod[] provideMethods, ExtendMethod[] extendMethods, ArgumentParameter[] argumentParams, LocalParameter[] localParameters) {
+    public Injector(Method method, Class<?> targetClass, ProvideField[] provideFields, ExtendField[] extendFields, ProvideMethod[] provideMethods, ExtendMethod[] extendMethods) {
         this.method = method;
         this.targetClass = targetClass;
         this.annotation = method.getAnnotation(Inject.class);
-        this.argumentParams = argumentParams == null ? new ArgumentParameter[0] : argumentParams;
-        this.localParameters = localParameters == null ? new LocalParameter[0] : localParameters;
 
         buildFieldMap(provideFields, extendFields);
         buildMethodMap(provideMethods, extendMethods);
@@ -125,17 +122,6 @@ public final class Injector {
         }
     }
 
-    public boolean preparing(byte[] classBytes, int index) {
-        try {
-            ClassNode classNode = new ClassNode();
-            new ClassReader(classBytes).accept(classNode, ClassReader.SKIP_FRAMES);
-            return prepare(classNode, index) != null;
-        } catch (Throwable t) {
-            log("failed to prepare injector " + method, t);
-            return false;
-        }
-    }
-
     public byte[] inject(byte[] classBytes) {
         return inject(classBytes, targetClass == null ? null : targetClass.getClassLoader());
     }
@@ -159,44 +145,87 @@ public final class Injector {
             String targetDesc = DescriptorFormat.getMethodDescriptor(targetSig);
             MethodNode found = findMethod(classNode, targetSig.method(), targetDesc);
             if (found == null) throw new ModifyInternalException("inject target method not found: " + targetSig.method() + targetDesc);
-            if ((found.access & Opcodes.ACC_ABSTRACT) != 0 || (found.access & Opcodes.ACC_NATIVE) != 0) {
-                throw new ModifyInternalException("inject target method is abstract/native: " + targetSig.method() + targetDesc);
-            }
+            if ((found.access & Opcodes.ACC_ABSTRACT) != 0 || (found.access & Opcodes.ACC_NATIVE) != 0) throw new ModifyInternalException("inject target method is abstract/native: " + targetSig.method() + targetDesc);
 
             boolean targetStatic = (found.access & Opcodes.ACC_STATIC) != 0;
-            if (targetStatic && !Modifier.isStatic(method.getModifiers())) {
-                throw new ModifyInternalException("@Inject method must be static for static target: " + method);
-            }
-            if (!InjectResult.class.isAssignableFrom(method.getReturnType())) {
-                throw new ModifyInternalException("@Inject method must return InjectResult: " + method);
-            }
-            validateArguments(found);
+            if (targetStatic && !Modifier.isStatic(method.getModifiers())) throw new ModifyInternalException("@Inject method must be static for static target: " + method);
+            if (!InjectResult.class.isAssignableFrom(method.getReturnType())) throw new ModifyInternalException("@Inject method must return InjectResult: " + method);
+            int maxLocalIndex = validateSignature(found);
 
             InjectionPoint strategy = InjectionPointFactory.create(annotation.at());
-            List<AbstractInsnNode> selected = selectPoints(strategy.find(found), annotation.index());
-            if (selected.isEmpty()) return null;
+            List<AbstractInsnNode> allPoints = strategy.find(found);
+            List<AbstractInsnNode> selected = selectPoints(allPoints, annotation.index());
+            if (selected.isEmpty()) {
+                int available = allPoints == null ? 0 : allPoints.size();
+                log("no injection point for " + method + " at " + annotation.at() + " in " + found.name + found.desc + " (index " + annotation.index() + ", found " + available + ")");
+                return null;
+            }
+
+            int[] localSlots = LocalSlots.slots(found, maxLocalIndex);
+            validateLocalScopes(found, selected, localSlots);
+
             int baseSlot = found.maxLocals + index * SLOTS_PER_INJECTOR;
-            return new PreparedInjector(this, found, selected, strategy, baseSlot);
+            return new PreparedInjector(this, found, selected, strategy, baseSlot, localSlots);
+        } catch (ModifyInternalException | ModifyFormatException e) {
+            log(e.getMessage());
+            return null;
         } catch (Throwable t) {
             log("failed to prepare injector " + method, t);
             return null;
         }
     }
 
-    private void validateArguments(MethodNode target) {
-        if (argumentParams != null) {
-            int targetArgs = org.objectweb.asm.Type.getArgumentTypes(target.desc).length;
-            for (ArgumentParameter ap : argumentParams) {
-                int index = ap.parameter().getAnnotation(Arg.class).value();
-                if (index < 0 || index >= targetArgs) {
-                    throw new ModifyInternalException("@Arg(" + index + ") out of bounds in " + target.name);
-                }
+    private int validateSignature(MethodNode target) {
+        Type[] targetArgs = Type.getArgumentTypes(target.desc);
+        Parameter[] parameters = method.getParameters();
+        int maxLocalIndex = -1;
+
+        for (Parameter parameter : parameters) {
+            Arg argument = parameter.getAnnotation(Arg.class);
+            Local local = parameter.getAnnotation(Local.class);
+            if (argument != null && local != null) throw new ModifyInternalException("@Arg and @Local cannot be combined on " + parameter + " in " + method);
+            if (argument == null && local == null) throw new ModifyInternalException("injector parameter must be annotated with @Arg or @Local: " + parameter + " in " + method);
+
+            String declared = DescriptorFormat.getDescriptor(parameter.getType());
+            if (argument != null) {
+                int argumentIndex = argument.value();
+                if (argumentIndex < 0 || argumentIndex >= targetArgs.length) throw new ModifyInternalException("@Arg(" + argumentIndex + ") out of bounds in " + target.name + target.desc);
+                String expected = targetArgs[argumentIndex].getDescriptor();
+                if (!expected.equals(declared)) throw new ModifyInternalException("@Arg(" + argumentIndex + ") type mismatch in " + target.name + target.desc + ": expected " + expected + ", got " + declared);
+                continue;
             }
+
+            if (local.value() < 0) throw new ModifyInternalException("@Local index must be non-negative: " + local.value() + " in " + method);
+            maxLocalIndex = Math.max(maxLocalIndex, local.value());
         }
-        if (localParameters != null) {
-            for (LocalParameter lp : localParameters) {
-                int index = lp.parameter().getAnnotation(Local.class).value();
-                if (index < 0) throw new ModifyInternalException("@Local index must be non-negative: " + index);
+
+        if (maxLocalIndex < 0) return -1;
+        if (target.localVariables == null || target.localVariables.isEmpty()) throw new ModifyInternalException("@Local requires a LocalVariableTable in " + target.name + target.desc + "; compile the target with -g and keep the local visible at the injection point");
+
+        List<LocalVariableNode> locals = LocalSlots.userLocals(target);
+        for (Parameter parameter : parameters) {
+            Local local = parameter.getAnnotation(Local.class);
+            if (local == null) continue;
+            int localIndex = local.value();
+            if (localIndex >= locals.size()) throw new ModifyInternalException("@Local(" + localIndex + ") out of bounds in " + target.name + target.desc + " (found " + locals.size() + " local variables)");
+            String declared = DescriptorFormat.getDescriptor(parameter.getType());
+            LocalVariableNode resolved = locals.get(localIndex);
+            if (!resolved.desc.equals(declared)) throw new ModifyInternalException("@Local(" + localIndex + ") type mismatch in " + target.name + target.desc + ": expected " + resolved.desc + ", got " + declared);
+        }
+        return maxLocalIndex;
+    }
+
+    private void validateLocalScopes(MethodNode target, List<AbstractInsnNode> anchors, int[] localSlots) {
+        if (localSlots.length == 0) return;
+        Map<AbstractInsnNode, Integer> positions = LocalSlots.positions(target);
+        for (Parameter parameter : method.getParameters()) {
+            Local local = parameter.getAnnotation(Local.class);
+            if (local == null) continue;
+            int slot = localSlots[local.value()];
+            String declared = DescriptorFormat.getDescriptor(parameter.getType());
+            for (AbstractInsnNode anchor : anchors) {
+                if (LocalSlots.inScope(target, slot, declared, anchor, positions)) continue;
+                throw new ModifyInternalException("@Local(" + local.value() + ") is not assigned before " + annotation.at() + " point in " + target.name + target.desc + "; move the injector after the assignment or drop the @Local");
             }
         }
     }
@@ -204,17 +233,12 @@ public final class Injector {
     private List<AbstractInsnNode> selectPoints(List<AbstractInsnNode> allPoints, int index) {
         if (allPoints == null || allPoints.isEmpty()) return Collections.emptyList();
         if (index == -1) return allPoints;
-        if (index < 0 || index >= allPoints.size()) {
-            log("index out of bounds: " + index + " (found " + allPoints.size() + ")");
-            return Collections.emptyList();
-        }
+        if (index < 0 || index >= allPoints.size()) return Collections.emptyList();
         return Collections.singletonList(allPoints.get(index));
     }
 
     private MethodNode findMethod(ClassNode classNode, String name, String descriptor) {
-        for (MethodNode candidate : classNode.methods) {
-            if (candidate.name.equals(name) && candidate.desc.equals(descriptor)) return candidate;
-        }
+        for (MethodNode candidate : classNode.methods) if (candidate.name.equals(name) && candidate.desc.equals(descriptor)) return candidate;
         return null;
     }
 
@@ -242,24 +266,12 @@ public final class Injector {
         return mn;
     }
 
-    At getAt() {
-        return annotation.at();
-    }
-
     public Method getMethod() {
         return method;
     }
 
     public Class<?> getTargetClass() {
         return targetClass;
-    }
-
-    public ArgumentParameter[] getArgumentParameters() {
-        return argumentParams;
-    }
-
-    public LocalParameter[] getLocalParameters() {
-        return localParameters;
     }
 
     public int getPriority() {

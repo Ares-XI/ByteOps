@@ -1,7 +1,6 @@
 package io.byteops.internal.format.functional.inject;
 
-import io.byteops.internal.format.data.ArgumentParameter;
-import io.byteops.internal.format.data.LocalParameter;
+import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
 import io.byteops.internal.format.functional.ExtendField;
@@ -54,6 +53,8 @@ class InjectionEngineTest {
             addClass(out, ConstructorArgMixin.class);
             addClass(out, StaticMixin.class);
             addClass(out, WidenMixin.class);
+            addClass(out, SignatureMixin.class);
+            addClass(out, HeadLocalMixin.class);
         }
 
         classLoader = new TestJarClassLoader();
@@ -115,7 +116,7 @@ class InjectionEngineTest {
         Method badMethod = BadMixin.class.getDeclaredMethod("bad");
         Injector injector = new Injector(badMethod, Target.class,
                 new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
-                new ExtendMethod[0], new ArgumentParameter[0], new LocalParameter[0]);
+                new ExtendMethod[0]);
 
         List<Injector> injectors = new ArrayList<>();
         injectors.add(injector);
@@ -162,11 +163,10 @@ class InjectionEngineTest {
     }
 
     @Test
-    void missingInterfaceImplementationLeavesClassUntouched() throws Exception {
+    void missingInterfaceImplementationIsRejected() throws Exception {
         InterfaceImplementation implementation = new InterfaceImplementation(Target.class, MissingInterface.class);
         byte[] original = readClassBytes(Target.class);
-        byte[] result = implementation.modify(original);
-        assertArrayEquals(original, result);
+        assertThrows(ModifyFormatException.class, () -> implementation.modify(original));
     }
 
     @Test
@@ -233,10 +233,82 @@ class InjectionEngineTest {
         assertEquals(1, generatedInt(target, instance, "laddHits"));
         assertEquals(1, generatedInt(target, instance, "conversionHits"));
     }
+
+    @Test
+    void argAndLocalArePassedInDescriptorOrder() throws Exception {
+        ExtendField mixedSum = new ExtendField(SignatureMixin.class.getDeclaredField("mixedSum"), Target.class);
+        byte[] targetBytes = mixedSum.modify(readClassBytes(Target.class));
+        List<Injector> injectors = new ArrayList<>();
+        injectors.add(injectorOf(SignatureMixin.class.getDeclaredMethod("ordered", int.class, int.class, long.class), mixedSum));
+        byte[] transformed = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
+
+        Class<?> target = new ChildLoader(transformed).loadClass(Target.class.getName());
+        Object instance = target.getDeclaredConstructor().newInstance();
+
+        assertEquals(10, target.getMethod("combine", int.class, long.class).invoke(instance, 2, 3L));
+        assertEquals(5023, generatedInt(target, instance, "mixedSum"));
+    }
+
+    @Test
+    void injectorParameterWithoutAnnotationIsRejected() throws Exception {
+        assertRejected(SignatureMixin.class.getDeclaredMethod("unannotated", int.class, int.class));
+    }
+
+    @Test
+    void argTypeMismatchIsRejected() throws Exception {
+        assertRejected(SignatureMixin.class.getDeclaredMethod("argTypeMismatch", long.class));
+    }
+
+    @Test
+    void argOutOfBoundsIsRejected() throws Exception {
+        assertRejected(SignatureMixin.class.getDeclaredMethod("argOutOfBounds", int.class));
+    }
+
+    @Test
+    void localTypeMismatchIsRejected() throws Exception {
+        assertRejected(SignatureMixin.class.getDeclaredMethod("localTypeMismatch", long.class));
+    }
+
+    @Test
+    void localOutOfBoundsIsRejected() throws Exception {
+        assertRejected(SignatureMixin.class.getDeclaredMethod("localOutOfBounds", int.class));
+    }
+
+    @Test
+    void localBeforeAssignmentIsRejected() throws Exception {
+        assertRejected(HeadLocalMixin.class.getDeclaredMethod("onHead", int.class));
+    }
+
+    @Test
+    void localWithoutDebugInfoIsRejected() throws Exception {
+        byte[] original = stripLocalVariables(readClassBytes(Target.class));
+        List<Injector> injectors = new ArrayList<>();
+        injectors.add(injectorOf(SignatureMixin.class.getDeclaredMethod("ordered", int.class, int.class, long.class)));
+        byte[] result = InjectionEngine.apply(original, injectors, Target.class.getClassLoader());
+        assertArrayEquals(original, result);
+    }
+
+    private static void assertRejected(Method method) throws Exception {
+        byte[] original = readClassBytes(Target.class);
+        List<Injector> injectors = new ArrayList<>();
+        injectors.add(injectorOf(method));
+        byte[] result = InjectionEngine.apply(original, injectors, Target.class.getClassLoader());
+        assertArrayEquals(original, result);
+    }
+
+    private static byte[] stripLocalVariables(byte[] classBytes) {
+        ClassNode node = new ClassNode();
+        new ClassReader(classBytes).accept(node, 0);
+        for (org.objectweb.asm.tree.MethodNode method : node.methods) method.localVariables = null;
+        org.objectweb.asm.ClassWriter writer = new org.objectweb.asm.ClassWriter(0);
+        node.accept(writer);
+        return writer.toByteArray();
+    }
+
     private static Injector injectorOf(Method method, ExtendField... extendFields) {
         return new Injector(method, Target.class,
                 new ProvideField[0], extendFields, new ProvideMethod[0],
-                new ExtendMethod[0], new ArgumentParameter[0], new LocalParameter[0]);
+                new ExtendMethod[0]);
     }
     private static int generatedInt(Class<?> target, Object instance, String prefix) throws Exception {
         Field field = generatedField(target, prefix);
@@ -262,17 +334,9 @@ class InjectionEngineTest {
         List<Injector> injectors = new ArrayList<>();
         for (Method method : mixin.getDeclaredMethods()) {
             if (!method.isAnnotationPresent(Inject.class)) continue;
-            List<ArgumentParameter> arguments = new ArrayList<>();
-            List<LocalParameter> locals = new ArrayList<>();
-            for (java.lang.reflect.Parameter parameter : method.getParameters()) {
-                if (parameter.isAnnotationPresent(io.byteops.modify.Arg.class)) arguments.add(new ArgumentParameter(parameter));
-                if (parameter.isAnnotationPresent(io.byteops.modify.Local.class)) locals.add(new LocalParameter(parameter));
-            }
             injectors.add(new Injector(method, target,
                     new ProvideField[0], extendFields, new ProvideMethod[0],
-                    new ExtendMethod[0],
-                    arguments.toArray(new ArgumentParameter[0]),
-                    locals.toArray(new LocalParameter[0])));
+                    new ExtendMethod[0]));
         }
         return injectors;
     }
@@ -423,6 +487,52 @@ class InjectionEngineTest {
         }
     }
     @Modify(Target.class)
+    public abstract static class SignatureMixin {
+        @Extend private int mixedSum;
+
+        @Inject(at = At.RETURN, method = @MethodReference(method = "combine", parameters = {int.class, long.class}, result = int.class))
+        private InjectResult<Void> ordered(@io.byteops.modify.Local(0) int local,
+                                           @io.byteops.modify.Arg(0) int first,
+                                           @io.byteops.modify.Arg(1) long second) {
+            mixedSum = local * 1000 + first * 10 + (int) second;
+            return InjectResult.pass();
+        }
+
+        @Inject(at = At.RETURN, method = @MethodReference(method = "combine", parameters = {int.class, long.class}, result = int.class))
+        private InjectResult<Void> unannotated(@io.byteops.modify.Arg(0) int first, int missing) {
+            return InjectResult.pass();
+        }
+
+        @Inject(at = At.RETURN, method = @MethodReference(method = "combine", parameters = {int.class, long.class}, result = int.class))
+        private InjectResult<Void> argTypeMismatch(@io.byteops.modify.Arg(0) long first) {
+            return InjectResult.pass();
+        }
+
+        @Inject(at = At.RETURN, method = @MethodReference(method = "combine", parameters = {int.class, long.class}, result = int.class))
+        private InjectResult<Void> argOutOfBounds(@io.byteops.modify.Arg(5) int first) {
+            return InjectResult.pass();
+        }
+
+        @Inject(at = At.RETURN, method = @MethodReference(method = "combine", parameters = {int.class, long.class}, result = int.class))
+        private InjectResult<Void> localTypeMismatch(@io.byteops.modify.Local(0) long local) {
+            return InjectResult.pass();
+        }
+
+        @Inject(at = At.RETURN, method = @MethodReference(method = "combine", parameters = {int.class, long.class}, result = int.class))
+        private InjectResult<Void> localOutOfBounds(@io.byteops.modify.Local(9) int local) {
+            return InjectResult.pass();
+        }
+    }
+
+    @Modify(Target.class)
+    public abstract static class HeadLocalMixin {
+        @Inject(at = At.HEAD, method = @MethodReference(method = "combine", parameters = {int.class, long.class}, result = int.class))
+        private InjectResult<Void> onHead(@io.byteops.modify.Local(0) int local) {
+            return InjectResult.pass();
+        }
+    }
+
+    @Modify(Target.class)
     public abstract static class BadMixin {
         @Inject(at = At.HEAD, method = @MethodReference(method = "missing"))
         private InjectResult<Void> bad() {
@@ -451,6 +561,11 @@ class InjectionEngineTest {
 
         public int widen(int a, long b) {
             return (int) (a + b);
+        }
+
+        public int combine(int first, long second) {
+            int local = (int) (first + second);
+            return local * 2;
         }
         public int jump(int a) {
             if (a > 0) return a;

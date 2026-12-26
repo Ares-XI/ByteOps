@@ -4,14 +4,17 @@ import io.byteops.internal.InternalBootManager;
 import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.format.ModifyClass;
-import io.byteops.internal.format.data.ArgumentParameter;
-import io.byteops.internal.format.data.LocalParameter;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
 import io.byteops.internal.format.functional.ExtendField;
 import io.byteops.internal.format.functional.ExtendMethod;
 import io.byteops.internal.format.functional.inject.Injector;
 import io.byteops.internal.format.functional.InterfaceImplementation;
+import io.byteops.internal.format.marker.MarkerFlags;
+import io.byteops.internal.format.marker.MarkerModifier;
+import io.byteops.internal.format.marker.MarkerResolver;
+import io.byteops.internal.format.marker.MarkerTarget;
+import io.byteops.internal.format.marker.MemberKind;
 import io.byteops.internal.instrumentation.DataCacheRegistry;
 import io.byteops.internal.instrumentation.JarClassLoader;
 import io.byteops.internal.instrumentation.MultiJsonParser;
@@ -23,7 +26,6 @@ import io.byteops.modify.util.InjectResult;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.lang.reflect.Parameter;
 import java.util.*;
 
 final class ShadowCacheRegistry extends DataCacheRegistry {
@@ -121,11 +123,20 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                     List<Injector> injectMethodsList = new ArrayList<>();
                     List<InterfaceImplementation> interfaceImplementationList = new ArrayList<>();
                     Set<String> extendMethodKeys = new HashSet<>();
+                    List<MarkerTarget> markerTargets = new ArrayList<>();
+
+                    MarkerFlags classMarkers;
+                    try {
+                        classMarkers = MarkerResolver.resolve(modifyClass, MemberKind.CLASS);
+                    } catch (Throwable t) {
+                        t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                        continue;
+                    }
+                    if (!classMarkers.isEmpty()) markerTargets.add(MarkerTarget.ofClass(classMarkers));
 
                     List<Method> tempExtendMethods = new ArrayList<>();
                     List<Method> tempInjectMethods = new ArrayList<>();
-                    Map<Method, List<Parameter>> tempArgumentParameters = new HashMap<>();
-                    Map<Method, List<Parameter>> tempLocalParameters = new HashMap<>();
+                    Map<Method, MarkerFlags> extendMethodMarkers = new LinkedHashMap<>();
 
                     for(Class<?> interfaceClass: modifyClass.getInterfaces()) {
                         try {
@@ -147,17 +158,32 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                             new ModifyFormatException("field cannot be annotated by @Provide and @Extend").printStackTrace(InternalBootManager.getInstance().getPrintStream());
                             continue;
                         }
+
+                        MarkerFlags fieldMarkers;
+                        try {
+                            fieldMarkers = MarkerResolver.resolve(field, MemberKind.FIELD);
+                        } catch (Throwable t) {
+                            t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                            continue;
+                        }
+
+                        if(!field.isAnnotationPresent(Provide.class) && !field.isAnnotationPresent(Extend.class) && !fieldMarkers.isEmpty()) {
+                            new ModifyFormatException("markers on field " + field.getName() + " require @Provide or @Extend").printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                            continue;
+                        }
+
                         if(field.isAnnotationPresent(Provide.class)) {
                             try {
-                                validateProvideField(field, targetClass);
-                                provideFields.add(new ProvideField(field));
+                                validateProvideField(field, targetClass, fieldMarkers);
+                                provideFields.add(new ProvideField(field, fieldMarkers));
+                                if (!fieldMarkers.isEmpty()) markerTargets.add(MarkerTarget.ofField(field.getName(), DescriptorFormat.getDescriptor(field.getType()), fieldMarkers));
                             } catch (Throwable t) {
                                 t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
                             }
                         }
                         if(field.isAnnotationPresent(Extend.class)) {
                             try {
-                                extendFields.add(new ExtendField(field, targetClass));
+                                extendFields.add(new ExtendField(field, targetClass, fieldMarkers));
                             } catch (Throwable t) {
                                 t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
                             }
@@ -177,10 +203,29 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                             new ModifyFormatException("method cannot be annotated by @Extend and @Inject").printStackTrace(InternalBootManager.getInstance().getPrintStream());
                             continue;
                         }
+
+                        MarkerFlags methodMarkers;
+                        try {
+                            methodMarkers = MarkerResolver.resolve(method, MemberKind.METHOD);
+                        } catch (Throwable t) {
+                            t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                            continue;
+                        }
+
+                        if(method.isAnnotationPresent(Inject.class) && !methodMarkers.isEmpty()) {
+                            new ModifyFormatException("markers cannot be applied to @Inject method " + method.getName()).printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                            continue;
+                        }
+                        if(!method.isAnnotationPresent(Provide.class) && !method.isAnnotationPresent(Extend.class) && !method.isAnnotationPresent(Inject.class) && !methodMarkers.isEmpty()) {
+                            new ModifyFormatException("markers on method " + method.getName() + " require @Provide or @Extend").printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                            continue;
+                        }
+
                         if(method.isAnnotationPresent(Provide.class)) {
                             try {
-                                validateProvideMethod(method, targetClass);
-                                provideMethods.add(new ProvideMethod(method));
+                                validateProvideMethod(method, targetClass, methodMarkers);
+                                provideMethods.add(new ProvideMethod(method, methodMarkers));
+                                if (!methodMarkers.isEmpty()) markerTargets.add(MarkerTarget.ofMethod(method.getName(), DescriptorFormat.getMethodDescriptor(method), methodMarkers));
                             } catch (Throwable t) {
                                 t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
                             }
@@ -202,6 +247,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                                 continue;
                             }
                             tempExtendMethods.add(method);
+                            extendMethodMarkers.put(method, methodMarkers);
                         }
                         if(method.isAnnotationPresent(Inject.class)) {
                             if(!InjectResult.class.isAssignableFrom(method.getReturnType())) {
@@ -209,24 +255,6 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                                 continue;
                             }
 
-                            List<Parameter> args = new ArrayList<>();
-                            List<Parameter> locals = new ArrayList<>();
-                            boolean isValid = true;
-
-                            for(Parameter arg: method.getParameters()) {
-                                if(arg.isAnnotationPresent(Arg.class) && arg.isAnnotationPresent(Local.class)) {
-                                    new ModifyFormatException("Inject parameter cannot be annotated by @Argument and @Local").printStackTrace(InternalBootManager.getInstance().getPrintStream());
-                                    isValid = false;
-                                    break;
-                                }
-                                if(arg.isAnnotationPresent(Arg.class)) args.add(arg);
-                                if(arg.isAnnotationPresent(Local.class)) locals.add(arg);
-                            }
-
-                            if(!isValid) continue;
-
-                            tempArgumentParameters.put(method, args);
-                            tempLocalParameters.put(method, locals);
                             tempInjectMethods.add(method);
                         }
                     }
@@ -240,7 +268,8 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                                                 provideFields.toArray(new ProvideField[0]),
                                                 provideMethods.toArray(new ProvideMethod[0]),
                                                 extendFields.toArray(new ExtendField[0]),
-                                                new ExtendMethod[0]
+                                                new ExtendMethod[0],
+                                                extendMethodMarkers.get(method)
                                         )
                                 );
                             } catch (Throwable t) {
@@ -255,21 +284,6 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                             }
                         }
                         for (Method method : tempInjectMethods) {
-                            List<ArgumentParameter> args = new ArrayList<>();
-                            List<LocalParameter> locals = new ArrayList<>();
-
-                            if (tempArgumentParameters.containsKey(method)) {
-                                for (Parameter parameter : tempArgumentParameters.get(method)) {
-                                    args.add(new ArgumentParameter(parameter));
-                                }
-                            }
-
-                            if (tempLocalParameters.containsKey(method)) {
-                                for (Parameter parameter : tempLocalParameters.get(method)) {
-                                    locals.add(new LocalParameter(parameter));
-                                }
-                            }
-
                             try {
                                 injectMethodsList.add(new Injector(
                                         method,
@@ -277,9 +291,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                                         provideFields.toArray(new ProvideField[0]),
                                         extendFields.toArray(new ExtendField[0]),
                                         provideMethods.toArray(new ProvideMethod[0]),
-                                        extendMethods.toArray(new ExtendMethod[0]),
-                                        args.toArray(new ArgumentParameter[0]),
-                                        locals.toArray(new LocalParameter[0])
+                                        extendMethods.toArray(new ExtendMethod[0])
                                 ));
                             } catch (Throwable t) {
                                 t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
@@ -296,7 +308,8 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                             provideMethods.toArray(new ProvideMethod[0]),
                             extendMethods.toArray(new ExtendMethod[0]),
                             injectMethodsList.toArray(new Injector[0]),
-                            interfaceImplementationList.toArray(new InterfaceImplementation[0])
+                            interfaceImplementationList.toArray(new InterfaceImplementation[0]),
+                            new MarkerModifier(markerTargets)
                     );
 
                     modifyClasses.add(modifyClassRef);
@@ -353,7 +366,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
         }
     }
 
-    private static void validateProvideField(Field source, Class<?> targetClass) {
+    static void validateProvideField(Field source, Class<?> targetClass, MarkerFlags markers) {
         if (source == null || targetClass == null) throw new ModifyFormatException("invalid @Provide field");
         Field target;
         try {
@@ -367,10 +380,11 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
         }
         if (!target.getType().equals(source.getType())) throw new ModifyFormatException("@Provide field type mismatch: " + source.getName());
         int mask = Modifier.PUBLIC | Modifier.PRIVATE | Modifier.PROTECTED | Modifier.STATIC | Modifier.FINAL | Modifier.VOLATILE | Modifier.TRANSIENT;
-        if ((target.getModifiers() & mask) != (source.getModifiers() & mask)) throw new ModifyFormatException("@Provide field modifiers mismatch: " + source.getName());
+        int targetModifiers = flagsOrEmpty(markers).apply(target.getModifiers());
+        if ((targetModifiers & mask) != (source.getModifiers() & mask)) throw new ModifyFormatException("@Provide field modifiers mismatch: " + source.getName());
     }
 
-    private static void validateProvideMethod(Method source, Class<?> targetClass) {
+    static void validateProvideMethod(Method source, Class<?> targetClass, MarkerFlags markers) {
         if (source == null || targetClass == null) throw new ModifyFormatException("invalid @Provide method");
         Method target;
         try {
@@ -384,7 +398,12 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
         }
         if (!target.getReturnType().equals(source.getReturnType())) throw new ModifyFormatException("@Provide method return type mismatch: " + source.getName());
         int mask = Modifier.PUBLIC | Modifier.PRIVATE | Modifier.PROTECTED | Modifier.STATIC | Modifier.FINAL | Modifier.ABSTRACT | Modifier.NATIVE | Modifier.SYNCHRONIZED;
-        if ((target.getModifiers() & mask) != (source.getModifiers() & mask)) throw new ModifyFormatException("@Provide method modifiers mismatch: " + source.getName());
+        int targetModifiers = flagsOrEmpty(markers).apply(target.getModifiers());
+        if ((targetModifiers & mask) != (source.getModifiers() & mask)) throw new ModifyFormatException("@Provide method modifiers mismatch: " + source.getName());
+    }
+
+    private static MarkerFlags flagsOrEmpty(MarkerFlags markers) {
+        return markers == null ? MarkerFlags.EMPTY : markers;
     }
 
     private static void validateExtendMethod(Method source, Class<?> targetClass) {

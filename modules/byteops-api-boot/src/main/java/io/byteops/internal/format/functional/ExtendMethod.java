@@ -3,6 +3,7 @@ package io.byteops.internal.format.functional;
 import io.byteops.internal.format.FunctionalModifier;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
+import io.byteops.internal.format.marker.MarkerFlags;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.lang.reflect.Method;
@@ -13,8 +14,12 @@ public final class ExtendMethod implements FunctionalModifier {
     private final ExtendMethodProcessor processor;
 
     public ExtendMethod(Method method, Class<?> targetClass, ProvideField[] provideFields, ProvideMethod[] provideMethods, ExtendField[] extendFields, ExtendMethod[] extendMethods) {
+        this(method, targetClass, provideFields, provideMethods, extendFields, extendMethods, MarkerFlags.EMPTY);
+    }
+
+    public ExtendMethod(Method method, Class<?> targetClass, ProvideField[] provideFields, ProvideMethod[] provideMethods, ExtendField[] extendFields, ExtendMethod[] extendMethods, MarkerFlags markers) {
         this.method = method;
-        this.processor = new ExtendMethodProcessor(method, targetClass, provideFields, extendFields, provideMethods);
+        this.processor = new ExtendMethodProcessor(method, targetClass, provideFields, extendFields, provideMethods, markers);
     }
 
     public Method getMethod() {

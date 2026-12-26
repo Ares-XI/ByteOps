@@ -18,8 +18,6 @@ import org.objectweb.asm.tree.analysis.Frame;
 
 import java.io.PrintStream;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -30,8 +28,7 @@ import java.util.UUID;
 import static org.objectweb.asm.Opcodes.ACC_STATIC;
 
 public final class InjectionEngine {
-    private InjectionEngine() {
-    }
+    private InjectionEngine() {}
 
     public static byte[] apply(byte[] classBytes, List<Injector> injectors, ClassLoader loader) {
         if (classBytes == null || injectors == null || injectors.isEmpty()) return classBytes;
@@ -107,16 +104,11 @@ public final class InjectionEngine {
         List<TryCatchBlockNode> handlers = new ArrayList<>();
         for (Map.Entry<AbstractInsnNode, List<PreparedInjector>> entry : anchors.entrySet()) {
             List<PreparedInjector> atPoint = entry.getValue();
-            atPoint.sort(new Comparator<PreparedInjector>() {
-                @Override
-                public int compare(PreparedInjector left, PreparedInjector right) {
-                    return Integer.compare(right.injector.getPriority(), left.injector.getPriority());
-                }
-            });
+            atPoint.sort((left, right) -> Integer.compare(right.injector.getPriority(), left.injector.getPriority()));
 
             InsnList combined = new InsnList();
             for (PreparedInjector prepared : atPoint) {
-                InjectionEmitter emitter = new InjectionEmitter(prepared.injector, injectorNames.get(prepared), prepared.baseSlot);
+                InjectionEmitter emitter = new InjectionEmitter(prepared.injector, injectorNames.get(prepared), prepared.baseSlot, prepared.localSlots);
                 InjectionSnippet snippet = prepared.pointStrategy.build(emitter, targetMethod, entry.getKey(), frames);
                 if (snippet == null) {
                     log("skipping injector " + prepared.injector.getMethod() + " at " + entry.getKey(), null);
@@ -128,9 +120,7 @@ public final class InjectionEngine {
             if (combined.size() > 0) insertions.put(entry.getKey(), combined);
         }
 
-        for (Map.Entry<AbstractInsnNode, InsnList> insertion : insertions.entrySet()) {
-            targetMethod.instructions.insertBefore(insertion.getKey(), insertion.getValue());
-        }
+        for (Map.Entry<AbstractInsnNode, InsnList> insertion : insertions.entrySet()) targetMethod.instructions.insertBefore(insertion.getKey(), insertion.getValue());
         targetMethod.tryCatchBlocks.addAll(handlers);
     }
 
@@ -157,9 +147,7 @@ public final class InjectionEngine {
     private static void stripFrames(ClassNode classNode) {
         for (MethodNode method : classNode.methods) {
             Iterator<AbstractInsnNode> iterator = method.instructions.iterator();
-            while (iterator.hasNext()) {
-                if (iterator.next() instanceof FrameNode) iterator.remove();
-            }
+            while (iterator.hasNext()) if (iterator.next() instanceof FrameNode) iterator.remove();
         }
     }
 

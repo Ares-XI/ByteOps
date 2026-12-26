@@ -14,23 +14,13 @@ import org.objectweb.asm.tree.analysis.Frame;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
-/**
- * Frames of a target method, bound to instruction identities.
- *
- * The analyzed instruction list is mutated while injectors are emitted, therefore a frame
- * must never be looked up by the current position of an instruction inside the list:
- * inserting injector code shifts every later index and yields a frame of another
- * instruction (or no frame at all), which silently drops or corrupts other injectors.
- */
 public final class MethodFrameAnalyzer {
     private final Map<AbstractInsnNode, Frame<BasicValue>> frames;
 
     private MethodFrameAnalyzer(MethodNode method, Frame<BasicValue>[] frames) {
-        this.frames = new IdentityHashMap<AbstractInsnNode, Frame<BasicValue>>();
+        this.frames = new IdentityHashMap<>();
         AbstractInsnNode insn = method.instructions.getFirst();
-        for (int index = 0; insn != null; index++, insn = insn.getNext()) {
-            if (index < frames.length) this.frames.put(insn, frames[index]);
-        }
+        for (int index = 0; insn != null; index++, insn = insn.getNext()) if (index < frames.length) this.frames.put(insn, frames[index]);
     }
 
     public static MethodFrameAnalyzer analyze(String owner, MethodNode method) throws AnalyzerException {
@@ -59,9 +49,7 @@ public final class MethodFrameAnalyzer {
 
     private static AbstractInsnNode nextExecutable(AbstractInsnNode node) {
         AbstractInsnNode current = node == null ? null : node.getNext();
-        while ((current instanceof LabelNode || current instanceof LineNumberNode || current instanceof FrameNode)) {
-            current = current.getNext();
-        }
+        while ((current instanceof LabelNode || current instanceof LineNumberNode || current instanceof FrameNode)) current = current.getNext();
         return current;
     }
 }

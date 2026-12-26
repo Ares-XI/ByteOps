@@ -8,6 +8,7 @@ import io.byteops.internal.format.functional.ExtendMethod;
 import io.byteops.internal.format.functional.inject.InjectionEngine;
 import io.byteops.internal.format.functional.inject.Injector;
 import io.byteops.internal.format.functional.InterfaceImplementation;
+import io.byteops.internal.format.marker.MarkerModifier;
 import io.byteops.internal.instrumentation.DataCacheRegistry;
 import io.byteops.internal.instrumentation.JarClassLoader;
 import io.byteops.internal.instrumentation.FormatModifyTransformer;
@@ -67,13 +68,19 @@ final class ShadowModifyTransformer extends FormatModifyTransformer implements C
 
         ensureLoaderInitialized(loader);
 
-        byte[] original = bytecode;
         List<Injector> injectors = new ArrayList<>();
 
         for (ModifyClass modifyClass : cache.getCache()) {
             if (modifyClass == null || modifyClass.getTargetClass() == null) continue;
             if (!modifyClass.getTargetClass().getName().replace('.', '/').equals(className)) continue;
 
+            // A ModifyClass is applied atomically. Its modifiers add @Extend members that its own
+            // injectors reference by name, so a partially applied bundle keeps the class loadable
+            // while the injections point at members that do not exist (NoSuchFieldError /
+            // NoSuchMethodError at link time). Any failure therefore restores the bytes and the
+            // injector list from before this bundle, and keeps the bundles applied successfully.
+            byte[] bundleBytes = bytecode;
+            int bundleInjectors = injectors.size();
             try {
                 byte[] modifyByteCode = JarClassLoader.getInstance().getClassBytes(modifyClass.getModifyClass().getName());
                 if (modifyByteCode == null) {
@@ -86,14 +93,20 @@ final class ShadowModifyTransformer extends FormatModifyTransformer implements C
                 String[] targetClasses = ClassCodeAnalyze.getClassPathsRecursive(modifyByteCode, loader, className);
                 for (String targetClass : targetClasses) defineClassRecursive(loader, targetClass, protectionDomain, definedClasses, className);
 
-                for (ExtendField extendField : modifyClass.getExtendFields()) bytecode = extendField.modify(bytecode);
-                for (ExtendMethod extendMethod : modifyClass.getExtendMethods()) bytecode = extendMethod.modify(bytecode);
-                for (InterfaceImplementation implementation : modifyClass.getImplementations()) bytecode = implementation.modify(bytecode);
+                byte[] candidate = bytecode;
+                MarkerModifier markers = modifyClass.getMarkers();
+                if (markers != null && !markers.isEmpty()) candidate = markers.modify(candidate);
+                for (ExtendField extendField : modifyClass.getExtendFields()) candidate = extendField.modify(candidate);
+                for (ExtendMethod extendMethod : modifyClass.getExtendMethods()) candidate = extendMethod.modify(candidate);
+                for (InterfaceImplementation implementation : modifyClass.getImplementations()) candidate = implementation.modify(candidate);
 
+                bytecode = candidate;
                 for (Injector inject : modifyClass.getInjectors()) if (inject != null) injectors.add(inject);
             } catch (Throwable t) {
-                log("failed to prepare modification " + modifyClass.getModifyClass().getName() + " for " + className, t);
-                return original;
+                bytecode = bundleBytes;
+                injectors.subList(bundleInjectors, injectors.size()).clear();
+                log("failed to apply modification " + modifyClass.getModifyClass().getName() + " to " + className
+                        + ", all changes of this modification were rolled back", t);
             }
         }
 

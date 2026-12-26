@@ -32,8 +32,9 @@ public final class InterfaceImplementation implements FunctionalModifier {
 
     @Override
     public byte[] modify(byte[] classBytes) {
+        if (classBytes == null || classBytes.length == 0) return classBytes;
+
         try {
-            if (classBytes == null || classBytes.length == 0) return classBytes;
             if (targetClass == null || interfaceClass == null || !interfaceClass.isInterface()) throw new ModifyFormatException("invalid interface implementation for " + targetClass);
             if (!isAccessible(interfaceClass, targetClass)) throw new ModifyFormatException("interface is not accessible from target: " + interfaceClass.getName());
 
@@ -62,10 +63,7 @@ public final class InterfaceImplementation implements FunctionalModifier {
                     }
                 }
 
-                if (!errors.isEmpty()) {
-                    for (String error : errors) new ModifyFormatException(error).printStackTrace(out());
-                    return classBytes;
-                }
+                if (!errors.isEmpty()) throw new ModifyFormatException(String.join("; ", errors) + " (target " + targetClass.getName() + ")");
             }
 
             classNode.interfaces.add(interfaceName);
@@ -73,12 +71,19 @@ public final class InterfaceImplementation implements FunctionalModifier {
             ClassWriter writer = new ClassWriter(reader, 0);
             classNode.accept(writer);
             return writer.toByteArray();
+        } catch (ModifyFormatException e) {
+            log(e);
+            throw e;
         } catch (Throwable t) {
-            PrintStream stream = out();
-            stream.println("[ByteOps][InterfaceImplementation] failed to add " + (interfaceClass == null ? "<null>" : interfaceClass.getName()));
-            t.printStackTrace(stream);
-            return classBytes;
+            log(t);
+            throw new ModifyInternalException(t, "failed to add interface " + (interfaceClass == null ? "<null>" : interfaceClass.getName()) + " to " + (targetClass == null ? "<null>" : targetClass.getName()));
         }
+    }
+
+    private void log(Throwable throwable) {
+        PrintStream stream = out();
+        stream.println("[ByteOps][InterfaceImplementation] failed to add " + (interfaceClass == null ? "<null>" : interfaceClass.getName()));
+        if (throwable != null) throwable.printStackTrace(stream);
     }
 
     private Map<String, Method> collectRequiredMethods(Class<?> iface) {
@@ -108,11 +113,7 @@ public final class InterfaceImplementation implements FunctionalModifier {
         String name = interfaceMethod.getName();
         String descriptor = DescriptorFormat.getMethodDescriptor(interfaceMethod);
 
-        for (MethodNode method : classNode.methods) {
-            if (method.name.equals(name) && method.desc.equals(descriptor)) {
-                return isValidImplementation(method.access, classNode.access);
-            }
-        }
+        for (MethodNode method : classNode.methods) if (method.name.equals(name) && method.desc.equals(descriptor)) return isValidImplementation(method.access, classNode.access);
 
         for (Class<?> current = targetClass; current != null; current = current.getSuperclass()) {
             for (Method method : current.getDeclaredMethods()) {

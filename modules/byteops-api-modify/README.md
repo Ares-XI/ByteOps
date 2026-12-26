@@ -116,6 +116,12 @@ If you don't know the value of the config name parameter at startup, use the con
 - annotated to ABSTRACT class(if you annotate it into a class or interface it will cause `ModifyFormatExepion` in runtime)
 - contain class reference which will be modified.
 
+**Atomicity:** all changes of one `@Modify` class are applied as a unit. If an `@Extend` field,
+an `@Extend` method or an interface implementation cannot be applied, every change of this class is
+rolled back and its `@Inject` methods are not used, while `@Modify` classes of the same target that
+were applied successfully are kept. Modifiers never fail silently: injections reference the members
+they add, so a skipped change would turn into `NoSuchFieldError`/`NoSuchMethodError` at link time.
+
 **Example class which will be modified:**
 ```java
 public class Calculator {
@@ -537,6 +543,54 @@ Operations performed: 1
 
 ---
 
+## Markers:
+
+Markers change access flags of the target class and of its members. They are ordinary runtime annotations from two packages:
+
+- [`io.byteops.modify.markers.add`](src/main/java/io/byteops/modify/markers/add) — add a flag: `@Final`, `@Synchronized`, `@Synthetic`, `@Transient`, `@Volatile`
+- [`io.byteops.modify.markers.remove`](src/main/java/io/byteops/modify/markers/remove) — remove a flag: `@NonFinal`, `@NonSynchronized`, `@NonSynthetic`, `@NonTransient`, `@NonVolatile`, `@NonEnum`
+
+**Where a marker can be placed:**
+
+| Place | Effect |
+|---|---|
+| modify class itself | access flags of the target **class** (`@NonFinal` relaxes a final target, `@NonEnum` removes `ACC_ENUM`) |
+| `@Extend` field | flags of the field that is added to the target |
+| `@Extend` method | flags of the method that is added to the target (`@Synchronized` is applied as `ACC_SYNCHRONIZED`, the monitor is taken by the JVM) |
+| `@Provide` field | flags of the existing target field, found by name |
+| `@Provide` method | flags of the existing target method, found by name and descriptor |
+
+**Rules:**
+
+- `markers.add.X` sets a flag, `markers.remove.NonX` clears it. The annotation name is mapped to the `Opcodes.ACC_*` constant, so new annotations in these packages work without library changes.
+- Reaching an already reached state is not an error: `@Final` on an already final field is a no-op, `@NonFinal` on an already non-final one too.
+- Combining `add` and `remove` of the same flag on one member is an error: `@Final` together with `@NonFinal` fails with `ModifyFormatException`.
+- Markers on `@Inject` methods and on members without `@Provide`/`@Extend` are rejected.
+- Combinations the JVM cannot load are rejected: `final` + `volatile` field, `final` + `abstract` class or method.
+- Removing `final` from a `static` field drops its `ConstantValue`.
+- Marker annotations are never copied into the target class.
+- A marker that cannot be applied fails its whole modify class: all changes of the class are rolled back (see [@Modify](#modify) atomicity).
+
+**Example:** the target has `private final int hits` and a `synchronized` method, the modify class relaxes both:
+
+```java
+@Modify(Counter.class)
+public abstract class CounterMod {
+    @Provide @NonFinal private int hits;
+
+    @Provide @NonSynchronized
+    public int increment() {
+        return 0;
+    }
+}
+```
+
+`@NonEnum` removes only the `ACC_ENUM` flag: the superclass `java.lang.Enum` and the generated `values()`/`valueOf()` stay in place.
+
+[**Back to info**](#info)
+
+---
+
 ## Inject:
 
 [`@Inject`](src/main/java/io/byteops/modify/Inject.java) is an annotation which help you add code into ready methods. 
@@ -684,6 +738,10 @@ MONITORENTER MONITOREXIT
 Value of annotation is an index from target method parameters index. 0 -> first parameter from target method.
 Type from target method parameter and inject method parameter must equal.
 
+> **Note.** Every `@Inject` parameter must be annotated with exactly one of `@Arg` or `@Local`.
+> An unannotated parameter (or a parameter annotated with both) makes the injector ignored with a
+> log message. Values are passed in declaration order, which is the injector method descriptor order.
+
 ### Inject Result:
 
 [`InjectResult`](src/main/java/io/byteops/modify/util/InjectResult.java) is a data class which help to return custom result, or throw `RuntimeException`. 
@@ -702,6 +760,10 @@ Type from target method parameter and inject method parameter must equal.
 [`@Local`](src/main/java/io/byteops/modify/Local.java) is an annotation which helps to get a local variable from injected method.
 Value of annotation is an index from target method local variable index. 0 -> first local variable from target method.
 Type from target method local variable and inject method local variable must equal.
+
+`@Local` requires debug information (`LocalVariableTable`, i.e. javac `-g`) and the local must be
+assigned before the injection point. Otherwise the injector is ignored with a log message instead
+of producing a `VerifyError` at class load time.
 
 > **Warning.**
 > If you try to get Local variable in injector, which called before that they're creating, code cause `VerifyError`.

@@ -2,7 +2,11 @@ package io.byteops.internal.format.functional;
 
 import io.byteops.internal.InternalBootManager;
 import io.byteops.internal.exceptions.ModifyFormatException;
+import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.format.FunctionalModifier;
+import io.byteops.internal.format.marker.MarkerFlags;
+import io.byteops.internal.format.marker.MarkerResolver;
+import io.byteops.internal.format.marker.MemberKind;
 import io.byteops.internal.instrumentation.JarClassLoader;
 import io.byteops.internal.util.DescriptorFormat;
 import org.jetbrains.annotations.ApiStatus;
@@ -24,10 +28,16 @@ public final class ExtendField implements FunctionalModifier {
     private final String targetName;
     private final String sourceOwner;
     private final String targetOwner;
+    private final MarkerFlags markers;
 
     public ExtendField(Field field, Class<?> targetClass) {
+        this(field, targetClass, MarkerFlags.EMPTY);
+    }
+
+    public ExtendField(Field field, Class<?> targetClass, MarkerFlags markers) {
         this.field = field;
         this.targetClass = targetClass;
+        this.markers = markers == null ? MarkerFlags.EMPTY : markers;
         this.sourceOwner = field == null ? null : internalName(field.getDeclaringClass());
         this.targetOwner = targetClass == null ? null : internalName(targetClass);
         this.targetName = field == null ? null : field.getName() + "$" + UUID.randomUUID().toString().replace("-", "");
@@ -44,9 +54,9 @@ public final class ExtendField implements FunctionalModifier {
 
     @Override
     public byte[] modify(byte[] classBytes) {
-        try {
-            if (classBytes == null || classBytes.length == 0) return classBytes;
+        if (classBytes == null || classBytes.length == 0) return classBytes;
 
+        try {
             ClassReader reader = new ClassReader(classBytes);
             ClassNode classNode = new ClassNode();
             reader.accept(classNode, 0);
@@ -58,22 +68,30 @@ public final class ExtendField implements FunctionalModifier {
             if ((classNode.access & Opcodes.ACC_MODULE) != 0 || (classNode.access & Opcodes.ACC_ANNOTATION) != 0) throw new ModifyFormatException("cannot extend annotation/module: " + classNode.name);
 
             FieldNode fieldNode = copyTemplate();
+            MarkerResolver.validateAccess(MemberKind.FIELD, fieldNode.access, classNode.name + "." + fieldNode.name);
             boolean targetIsInterface = targetClass.isInterface() || (classNode.access & Opcodes.ACC_INTERFACE) != 0;
             if (targetIsInterface) {
                 int required = Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL;
                 if ((fieldNode.access & required) != required) throw new ModifyFormatException("interface field must be public static final: " + fieldNode.name);
             }
 
-            for (FieldNode existing : classNode.fields) if (existing.name.equals(fieldNode.name) && existing.desc.equals(fieldNode.desc)) throw new ModifyFormatException("field already exists in target: " + fieldNode.name + ":" + fieldNode.desc);
+            for (FieldNode existing : classNode.fields) {
+                if (!existing.name.equals(fieldNode.name)) continue;
+                if (existing.desc.equals(fieldNode.desc)) return classBytes;
+                throw new ModifyFormatException("field name conflict in target: " + fieldNode.name + ":" + existing.desc);
+            }
 
             classNode.fields.add(fieldNode);
 
             ClassWriter writer = new ClassWriter(reader, 0);
             classNode.accept(writer);
             return writer.toByteArray();
+        } catch (ModifyFormatException e) {
+            log(e);
+            throw e;
         } catch (Throwable t) {
             log(t);
-            return classBytes;
+            throw new ModifyInternalException(t, "failed to add @Extend field " + (field == null ? "<null>" : field.getName()) + " to " + (targetClass == null ? "<null>" : targetClass.getName()));
         }
     }
 
@@ -97,15 +115,21 @@ public final class ExtendField implements FunctionalModifier {
 
     private FieldNode copyTemplate() {
         String fieldDesc = remapDescriptor(DescriptorFormat.getDescriptor(field.getType()));
-        if (template == null) return new FieldNode(DescriptorFormat.getAccessModifiers(field), targetName, fieldDesc, null, null);
+        FieldNode copy;
+        if (template == null) {
+            copy = new FieldNode(DescriptorFormat.getAccessModifiers(field), targetName, fieldDesc, null, null);
+        } else {
+            copy = new FieldNode(template.access, targetName, fieldDesc, remapSignature(template.signature), remapConstant(template.value));
+            copy.visibleAnnotations = copyAnnotations(template.visibleAnnotations);
+            copy.invisibleAnnotations = copyAnnotations(template.invisibleAnnotations);
+            copy.visibleTypeAnnotations = copyTypeAnnotations(template.visibleTypeAnnotations);
+            copy.invisibleTypeAnnotations = copyTypeAnnotations(template.invisibleTypeAnnotations);
+            removeByteOpsAnnotations(copy.visibleAnnotations);
+            removeByteOpsAnnotations(copy.invisibleAnnotations);
+        }
 
-        FieldNode copy = new FieldNode(template.access, targetName, fieldDesc, remapSignature(template.signature), remapConstant(template.value));
-        copy.visibleAnnotations = copyAnnotations(template.visibleAnnotations);
-        copy.invisibleAnnotations = copyAnnotations(template.invisibleAnnotations);
-        copy.visibleTypeAnnotations = copyTypeAnnotations(template.visibleTypeAnnotations);
-        copy.invisibleTypeAnnotations = copyTypeAnnotations(template.invisibleTypeAnnotations);
-        removeByteOpsAnnotations(copy.visibleAnnotations);
-        removeByteOpsAnnotations(copy.invisibleAnnotations);
+        copy.access = markers.apply(copy.access);
+        if ((markers.remove() & Opcodes.ACC_FINAL) != 0 && (copy.access & Opcodes.ACC_STATIC) != 0) copy.value = null;
         return copy;
     }
 
