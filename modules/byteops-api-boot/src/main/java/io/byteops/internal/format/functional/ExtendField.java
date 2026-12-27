@@ -73,6 +73,7 @@ public final class ExtendField implements FunctionalModifier {
             }
 
             for (FieldNode existing : classNode.fields) {
+                if (existing.name.equals(field.getName())) throw new ModifyFormatException("field already exists in target: " + classNode.name.replace('/', '.') + "." + field.getName());
                 if (!existing.name.equals(fieldNode.name)) continue;
                 if (existing.desc.equals(fieldNode.desc)) return classBytes;
                 throw new ModifyFormatException("field name conflict in target: " + fieldNode.name + ":" + existing.desc);

@@ -6,6 +6,7 @@ import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.format.ModifyClass;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
+import io.byteops.internal.format.functional.ExtendConstructor;
 import io.byteops.internal.format.functional.ExtendField;
 import io.byteops.internal.format.functional.ExtendMethod;
 import io.byteops.internal.format.functional.inject.Injector;
@@ -119,9 +120,11 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                     List<ProvideMethod> provideMethods = new ArrayList<>();
                     List<ExtendField> extendFields = new ArrayList<>();
                     List<ExtendMethod> extendMethods = new ArrayList<>();
+                    List<ExtendConstructor> extendConstructors = new ArrayList<>();
                     List<Injector> injectMethodsList = new ArrayList<>();
                     List<InterfaceImplementation> interfaceImplementationList = new ArrayList<>();
                     Set<String> extendMethodKeys = new HashSet<>();
+                    Set<String> constructorKeys = new HashSet<>();
                     List<MarkerTarget> markerTargets = new ArrayList<>();
 
                     MarkerFlags classMarkers;
@@ -135,6 +138,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
 
                     List<Method> tempExtendMethods = new ArrayList<>();
                     List<Method> tempInjectMethods = new ArrayList<>();
+                    List<java.lang.reflect.Constructor<?>> tempConstructors = new ArrayList<>();
                     Map<Method, MarkerFlags> extendMethodMarkers = new LinkedHashMap<>();
 
                     for(Class<?> interfaceClass: modifyClass.getInterfaces()) {
@@ -182,6 +186,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                         }
                         if(field.isAnnotationPresent(Extend.class)) {
                             try {
+                                validateExtendField(field, targetClass);
                                 extendFields.add(new ExtendField(field, targetClass, fieldMarkers));
                             } catch (Throwable t) {
                                 t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
@@ -258,6 +263,54 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                         }
                     }
 
+                    for(java.lang.reflect.Constructor<?> constructor: modifyClass.getDeclaredConstructors()) {
+                        boolean addConstructor = constructor.isAnnotationPresent(Constructor.class);
+
+                        MarkerFlags constructorMarkers;
+                        try {
+                            constructorMarkers = MarkerResolver.resolve(constructor);
+                        } catch (Throwable t) {
+                            t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                            continue;
+                        }
+
+                        if(addConstructor) {
+                            if(!constructorMarkers.isEmpty()) {
+                                new ModifyFormatException("markers cannot be applied to @Constructor " + constructor).printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                                continue;
+                            }
+                            if(Modifier.isAbstract(constructor.getModifiers()) || Modifier.isNative(constructor.getModifiers())) {
+                                new ModifyFormatException("@Constructor cannot be abstract/native: " + constructor).printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                                continue;
+                            }
+                            String constructorKey = "<init>" + DescriptorFormat.getConstructorDescriptor(constructor);
+                            if(!constructorKeys.add(constructorKey)) {
+                                new ModifyFormatException("duplicate @Constructor: " + constructorKey).printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                                continue;
+                            }
+                            try {
+                                validateExtendConstructor(modifyClass, constructor, targetClass);
+                            } catch (Throwable t) {
+                                t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                                continue;
+                            }
+                            tempConstructors.add(constructor);
+                            continue;
+                        }
+
+                        if(constructorMarkers.isEmpty()) continue;
+                        if(!constructor.isAnnotationPresent(Visible.class) || constructor.isAnnotationPresent(Mutable.class)) {
+                            new ModifyFormatException("only @Visible can be applied to a constructor: " + constructor).printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                            continue;
+                        }
+                        try {
+                            validateMarkerConstructor(constructor, targetClass);
+                            markerTargets.add(MarkerTarget.ofMethod("<init>", DescriptorFormat.getConstructorDescriptor(constructor), constructorMarkers));
+                        } catch (Throwable t) {
+                            t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                        }
+                    }
+
                     if(modifyClass.isAnnotationPresent(Modify.class)) {
                         for (Method method : tempExtendMethods) {
                             try {
@@ -278,6 +331,27 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                         for (ExtendMethod um : extendMethods) {
                             try {
                                 um.updateMethodMap(extendMethods.toArray(new ExtendMethod[0]));
+                            } catch (Throwable t) {
+                                t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                            }
+                        }
+                        for (java.lang.reflect.Constructor<?> constructor : tempConstructors) {
+                            try {
+                                extendConstructors.add(new ExtendConstructor(
+                                        constructor,
+                                        targetClass,
+                                        provideFields.toArray(new ProvideField[0]),
+                                        provideMethods.toArray(new ProvideMethod[0]),
+                                        extendFields.toArray(new ExtendField[0]),
+                                        extendMethods.toArray(new ExtendMethod[0])
+                                ));
+                            } catch (Throwable t) {
+                                t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
+                            }
+                        }
+                        for (ExtendConstructor constructor : extendConstructors) {
+                            try {
+                                constructor.updateConstructorMap(extendConstructors.toArray(new ExtendConstructor[0]));
                             } catch (Throwable t) {
                                 t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
                             }
@@ -306,6 +380,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                             extendFields.toArray(new ExtendField[0]),
                             provideMethods.toArray(new ProvideMethod[0]),
                             extendMethods.toArray(new ExtendMethod[0]),
+                            extendConstructors.toArray(new ExtendConstructor[0]),
                             injectMethodsList.toArray(new Injector[0]),
                             interfaceImplementationList.toArray(new InterfaceImplementation[0]),
                             new MarkerModifier(markerTargets)
@@ -338,6 +413,11 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                             InternalBootManager.getInstance().getPrintStream().println("- name: " + method.getMethod().getName());
                             InternalBootManager.getInstance().getPrintStream().println("- parameters: " + Arrays.toString(method.getMethod().getParameters()));
                             InternalBootManager.getInstance().getPrintStream().println("- return type: " + method.getMethod().getReturnType());
+                            InternalBootManager.getInstance().getPrintStream().println();
+                        }
+                        for (ExtendConstructor constructor : modifyClassRef.getExtendConstructors()) {
+                            InternalBootManager.getInstance().getPrintStream().println("[Parser]: serialize ExtendConstructor: ");
+                            InternalBootManager.getInstance().getPrintStream().println("- constructor: " + constructor.getConstructor());
                             InternalBootManager.getInstance().getPrintStream().println();
                         }
                         for (InterfaceImplementation implementation : modifyClassRef.getImplementations()) {
@@ -421,6 +501,54 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
             } catch (NoSuchMethodException expected) {
                 // Expected for a new public method.
             }
+        }
+    }
+
+    static void validateExtendField(Field source, Class<?> targetClass) {
+        if (source == null || targetClass == null) throw new ModifyFormatException("invalid @Extend field");
+        try {
+            targetClass.getDeclaredField(source.getName());
+            throw new ModifyFormatException("@Extend field already exists in target: " + targetClass.getName() + "." + source.getName());
+        } catch (NoSuchFieldException expected) {
+            // The target field must not already exist.
+        }
+        if (Modifier.isPublic(source.getModifiers())) {
+            try {
+                targetClass.getField(source.getName());
+                throw new ModifyFormatException("@Extend public field already exists in target: " + targetClass.getName() + "." + source.getName());
+            } catch (NoSuchFieldException expected) {
+                // Expected for a new public field.
+            }
+        }
+    }
+
+    static void validateExtendConstructor(Class<?> modifyClass, java.lang.reflect.Constructor<?> source, Class<?> targetClass) {
+        if (source == null || targetClass == null || modifyClass == null) throw new ModifyFormatException("invalid @Constructor");
+        if (targetClass.isInterface() || targetClass.isAnnotation() || targetClass.isEnum()) throw new ModifyFormatException("@Constructor target must be a normal class: " + targetClass.getName());
+
+        Class<?> sourceSuperclass = modifyClass.getSuperclass();
+        Class<?> targetSuperclass = targetClass.getSuperclass();
+        String sourceSuperName = sourceSuperclass == null ? null : sourceSuperclass.getName();
+        String targetSuperName = targetSuperclass == null ? null : targetSuperclass.getName();
+        if (sourceSuperName == null || !sourceSuperName.equals(targetSuperName)) {
+            throw new ModifyFormatException("@Constructor requires the modify class superclass (" + sourceSuperName + ") to match the target superclass (" + targetSuperName + "): " + modifyClass.getName());
+        }
+
+        String descriptor = DescriptorFormat.getConstructorDescriptor(source);
+        try {
+            targetClass.getDeclaredConstructor(source.getParameterTypes());
+            throw new ModifyFormatException("constructor already exists in target: " + targetClass.getName() + ".<init>" + descriptor);
+        } catch (NoSuchMethodException expected) {
+            // The target constructor must not already exist.
+        }
+    }
+
+    static void validateMarkerConstructor(java.lang.reflect.Constructor<?> source, Class<?> targetClass) {
+        if (source == null || targetClass == null) throw new ModifyFormatException("invalid marker constructor");
+        try {
+            targetClass.getDeclaredConstructor(source.getParameterTypes());
+        } catch (NoSuchMethodException e) {
+            throw new ModifyFormatException("marker constructor not found in target: " + targetClass.getName() + ".<init>" + DescriptorFormat.getConstructorDescriptor(source));
         }
     }
 

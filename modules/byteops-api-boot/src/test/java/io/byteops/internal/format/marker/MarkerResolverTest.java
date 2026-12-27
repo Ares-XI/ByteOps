@@ -5,6 +5,7 @@ import io.byteops.modify.Visible;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.Opcodes;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
@@ -25,6 +26,12 @@ class MarkerResolverTest {
         assertVisible(MarkerResolver.resolve(field(Marked.class, "visibleField")));
         assertVisible(MarkerResolver.resolve(method(Marked.class, "visibleMethod")));
         assertVisible(MarkerResolver.resolve(VisibleType.class));
+    }
+
+    @Test
+    void resolvesVisibleOnConstructor() {
+        assertVisible(MarkerResolver.resolve(constructor(Marked.class)));
+        assertTrue(MarkerResolver.resolve(constructor(PlainType.class)).isEmpty());
     }
 
     @Test
@@ -67,6 +74,14 @@ class MarkerResolverTest {
         }
     }
 
+    private static Constructor<?> constructor(Class<?> type) {
+        try {
+            return type.getDeclaredConstructor();
+        } catch (NoSuchMethodException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     @Mutable
     private static class MutableType {
     }
@@ -84,6 +99,10 @@ class MarkerResolverTest {
         @Visible private int visibleField;
         @Mutable @Visible private int mutableAndVisibleField;
         private int plainField;
+
+        @Visible
+        Marked() {
+        }
 
         @Mutable
         void mutableMethod() {

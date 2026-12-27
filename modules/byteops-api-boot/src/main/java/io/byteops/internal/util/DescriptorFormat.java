@@ -37,6 +37,10 @@ public final class DescriptorFormat {
         return desc.toString();
     }
 
+    public static String getConstructorDescriptor(java.lang.reflect.Constructor<?> constructor) {
+        return getMethodDescriptor(constructor.getParameterTypes(), void.class);
+    }
+
     public static String getDescriptor(Class<?> type) {
         if (type == boolean.class) return "Z";
         if (type == byte.class) return "B";

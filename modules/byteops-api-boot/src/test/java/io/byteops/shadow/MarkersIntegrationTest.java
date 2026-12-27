@@ -1,10 +1,12 @@
 package io.byteops.shadow;
 
+import fixtures.ConstructorTarget;
 import fixtures.FinalFixture;
 import fixtures.MarkerTargets;
 import io.byteops.internal.format.ModifyClass;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
+import io.byteops.internal.format.functional.ExtendConstructor;
 import io.byteops.internal.format.functional.ExtendField;
 import io.byteops.internal.format.functional.ExtendMethod;
 import io.byteops.internal.format.functional.InterfaceImplementation;
@@ -103,7 +105,7 @@ class MarkersIntegrationTest {
                 },
                 new ExtendField[0],
                 new ProvideMethod[]{new ProvideMethod(method(ProvideMarkerMixin.class, "privateMethod"), VISIBLE)},
-                new ExtendMethod[0], new Injector[0], new InterfaceImplementation[0], markers);
+                new ExtendMethod[0], new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], markers);
         installRegistry(bundle);
 
         byte[] transformed = transform(MarkerTargets.class);
@@ -131,7 +133,7 @@ class MarkersIntegrationTest {
 
         ModifyClass bundle = new ModifyClass(ExtendMarkerMixin.class, MarkerTargets.class,
                 new ProvideField[0], new ExtendField[]{flagged}, new ProvideMethod[0],
-                new ExtendMethod[]{hooked}, new Injector[0], new InterfaceImplementation[0], MarkerModifier.EMPTY);
+                new ExtendMethod[]{hooked}, new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], MarkerModifier.EMPTY);
         installRegistry(bundle);
 
         byte[] transformed = transform(MarkerTargets.class);
@@ -154,7 +156,7 @@ class MarkersIntegrationTest {
         MarkerModifier markers = new MarkerModifier(Arrays.asList(MarkerTarget.ofClass(VISIBLE)));
         ModifyClass bundle = new ModifyClass(ClassMarkerMixin.class, hidden,
                 new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
-                new ExtendMethod[0], new Injector[0], new InterfaceImplementation[0], markers);
+                new ExtendMethod[0], new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], markers);
         installRegistry(bundle);
 
         byte[] transformed = transform(hidden);
@@ -171,7 +173,7 @@ class MarkersIntegrationTest {
         MarkerModifier markers = new MarkerModifier(Arrays.asList(MarkerTarget.ofClass(MUTABLE)));
         ModifyClass bundle = new ModifyClass(ClassMarkerMixin.class, FinalFixture.class,
                 new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
-                new ExtendMethod[0], new Injector[0], new InterfaceImplementation[0], markers);
+                new ExtendMethod[0], new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], markers);
         installRegistry(bundle);
 
         byte[] transformed = transform(FinalFixture.class);
@@ -185,12 +187,30 @@ class MarkersIntegrationTest {
     }
 
     @Test
+    void constructorMarkerMakesPrivateConstructorPublic() throws Exception {
+        MarkerModifier markers = new MarkerModifier(Arrays.asList(MarkerTarget.ofMethod("<init>", "()V", VISIBLE)));
+        ModifyClass bundle = new ModifyClass(ClassMarkerMixin.class, ConstructorTarget.class,
+                new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
+                new ExtendMethod[0], new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], markers);
+        installRegistry(bundle);
+
+        byte[] transformed = transform(ConstructorTarget.class);
+
+        assertNotNull(transformed);
+        assertNotEquals(0, method(transformed, "<init>", "()V").access & Opcodes.ACC_PUBLIC);
+
+        Class<?> target = load(ConstructorTarget.class, transformed);
+        assertTrue(Modifier.isPublic(target.getDeclaredConstructor().getModifiers()), "private constructor must be public at runtime");
+        assertEquals(1, target.getMethod("value").invoke(target.getDeclaredConstructor().newInstance()));
+    }
+
+    @Test
     void missingMarkerTargetRollsBackTheWholeBundle() throws Exception {
         ExtendField flagged = new ExtendField(field(ExtendMarkerMixin.class, "flagged"), MarkerTargets.class);
         MarkerModifier markers = new MarkerModifier(Arrays.asList(MarkerTarget.ofField("absent", "I", MUTABLE)));
         ModifyClass bundle = new ModifyClass(ExtendMarkerMixin.class, MarkerTargets.class,
                 new ProvideField[0], new ExtendField[]{flagged}, new ProvideMethod[0],
-                new ExtendMethod[0], new Injector[0], new InterfaceImplementation[0], markers);
+                new ExtendMethod[0], new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], markers);
         installRegistry(bundle);
 
         byte[] transformed = transform(MarkerTargets.class);
@@ -245,6 +265,11 @@ class MarkersIntegrationTest {
     private static MethodNode method(byte[] classBytes, String name) {
         for (MethodNode method : read(classBytes).methods) if (method.name.equals(name)) return method;
         throw new AssertionError("method not found: " + name);
+    }
+
+    private static MethodNode method(byte[] classBytes, String name, String descriptor) {
+        for (MethodNode method : read(classBytes).methods) if (method.name.equals(name) && method.desc.equals(descriptor)) return method;
+        throw new AssertionError("method not found: " + name + descriptor);
     }
 
     private static Field field(Class<?> type, String name) {

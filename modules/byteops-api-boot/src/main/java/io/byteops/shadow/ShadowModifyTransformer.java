@@ -3,6 +3,7 @@ package io.byteops.shadow;
 import io.byteops.internal.InternalBootManager;
 import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.format.ModifyClass;
+import io.byteops.internal.format.functional.ExtendConstructor;
 import io.byteops.internal.format.functional.ExtendField;
 import io.byteops.internal.format.functional.ExtendMethod;
 import io.byteops.internal.format.functional.inject.InjectionEngine;
@@ -98,6 +99,7 @@ final class ShadowModifyTransformer extends FormatModifyTransformer implements C
                 if (markers != null && !markers.isEmpty()) candidate = markers.modify(candidate);
                 for (ExtendField extendField : modifyClass.getExtendFields()) candidate = extendField.modify(candidate);
                 for (ExtendMethod extendMethod : modifyClass.getExtendMethods()) candidate = extendMethod.modify(candidate);
+                for (ExtendConstructor extendConstructor : modifyClass.getExtendConstructors()) candidate = extendConstructor.modify(candidate);
                 for (InterfaceImplementation implementation : modifyClass.getImplementations()) candidate = implementation.modify(candidate);
 
                 bytecode = candidate;

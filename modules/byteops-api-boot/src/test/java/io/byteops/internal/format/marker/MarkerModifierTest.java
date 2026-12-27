@@ -1,5 +1,6 @@
 package io.byteops.internal.format.marker;
 
+import fixtures.ConstructorTarget;
 import fixtures.FinalFixture;
 import fixtures.MarkerTargets;
 import io.byteops.internal.exceptions.ModifyFormatException;
@@ -75,6 +76,27 @@ class MarkerModifierTest {
         MethodNode finalMethod = method(modified, "finalMethod");
         assertEquals(0, finalMethod.access & Opcodes.ACC_FINAL);
         assertNotEquals(0, finalMethod.access & Opcodes.ACC_PUBLIC);
+    }
+
+    @Test
+    void makesPrivateConstructorPublic() throws Exception {
+        MethodNode constructor = method(apply(ConstructorTarget.class, MarkerTarget.ofMethod("<init>", "()V", VISIBLE)), "<init>", "()V");
+        assertNotEquals(0, constructor.access & Opcodes.ACC_PUBLIC);
+        assertEquals(0, constructor.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED));
+    }
+
+    @Test
+    void makesProtectedConstructorPublic() throws Exception {
+        MethodNode constructor = method(apply(ConstructorTarget.class, MarkerTarget.ofMethod("<init>", "(J)V", VISIBLE)), "<init>", "(J)V");
+        assertNotEquals(0, constructor.access & Opcodes.ACC_PUBLIC);
+        assertEquals(0, constructor.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED));
+    }
+
+    @Test
+    void missingConstructorIsRejected() throws Exception {
+        MarkerModifier modifier = modifier(MarkerTarget.ofMethod("<init>", "(Ljava/lang/String;)V", VISIBLE));
+        byte[] original = readClassBytes(ConstructorTarget.class);
+        assertThrows(ModifyFormatException.class, () -> modifier.modify(original));
     }
 
     @Test
@@ -154,6 +176,11 @@ class MarkerModifierTest {
     private static MethodNode method(byte[] classBytes, String name) {
         for (MethodNode method : read(classBytes).methods) if (method.name.equals(name)) return method;
         throw new AssertionError("method not found: " + name);
+    }
+
+    private static MethodNode method(byte[] classBytes, String name, String descriptor) {
+        for (MethodNode method : read(classBytes).methods) if (method.name.equals(name) && method.desc.equals(descriptor)) return method;
+        throw new AssertionError("method not found: " + name + descriptor);
     }
 
     private static byte[] readClassBytes(Class<?> type) throws Exception {

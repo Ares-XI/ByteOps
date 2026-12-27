@@ -13,6 +13,7 @@
 - [Modify](#modify)
 - [Provide](#provide)
 - [Extend](#extend)
+- [Constructor](#constructor)
 - [Implementation](#implementation)
 - [Inject](#inject)
     - [MethodReference](#method-reference)
@@ -150,6 +151,8 @@ public abstract class CalculatorMod {
 [`@Provide`](src/main/java/io/byteops/modify/Provide.java) allows you to get a field/method from the target class for work with that field/method.
 Field modifiers in target class must equal modifiers in [`@Modify`](#modify) class with `@Provide`. Method signatures, and modifiers in target class should also equal in [`@Modify`](#modify) class with `@Provide`.
 
+> **Note.** If the target member is not found, or its type/modifiers do not match after the markers are applied, `ModifyFormatException` is printed while parsing and this `@Provide` member is skipped; the rest of the `@Modify` class is still applied.
+
 **Example class which will be modified:**
 
 ```java
@@ -205,6 +208,8 @@ public abstract class CalculatorMod {
 > **Note for `@Extend` fields and methods.** 
 > All `@Extend` fields and `@Extend` methods will be added in RUNTIME, it means you won't be able to get/set the `@Extend` field or invoke the `@Extend` method.
 > Use [`Implementation`](#implementation) to get/set methods and invoke methods. Or use reflection etc. 
+
+> **Note for name conflicts.** An `@Extend` field whose name already exists in the target (a declared field, or a `public` field of a superclass) and an `@Extend` method with the same signature as a target method are rejected while parsing: `@Extend field already exists in target` / `@Extend method already exists in target` is printed and only that member is skipped, the rest of the `@Modify` class is still applied. Constructors are added with [`@Constructor`](#constructor).
 
 > **Note for `@Extend` fields**. 
 > Value of new field will NOT move into target(except for `static final` fields with primitives or `java.lang.String` type, because they contain constant value).
@@ -350,6 +355,50 @@ public class Calculator {
     }
 }
 ```
+
+[**Back to info**](#info)
+
+---
+
+## Constructor:
+
+[`@Constructor`](src/main/java/io/byteops/modify/Constructor.java) adds a constructor of the `@Modify` class to the target class. The body is copied with the same member remapping as an [`@Extend`](#extend) method (`@Provide` fields/methods, `@Extend` fields/methods and lambdas are remapped), and the access modifier of the source constructor is preserved.
+
+**Rules:**
+
+- the target class must not be an `interface`, `@interface` or `enum`;
+- the superclass of the `@Modify` class must match the superclass of the target: the copied constructor keeps its `super(...)` call, and a constructor may only call the constructor of its direct superclass. Because of that `@Constructor` cannot be used when the modify class extends the target itself. Without `@Constructor` the superclasses do not have to match;
+- the signature must not exist in the target: `constructor already exists in target` is printed while parsing and this constructor is skipped (a second `@Constructor` with the same signature is rejected with `duplicate @Constructor`);
+- `this(...)` may only delegate to another `@Constructor` of the same modify class, otherwise the modification fails;
+- markers (`@Visible`, `@Mutable`) cannot be applied to `@Constructor`: the visibility is taken from the constructor declaration;
+- a constructor that cannot be applied fails the whole `@Modify` class (see [@Modify](#modify) atomicity).
+
+**Example:**
+
+```java
+public class Calculator {
+    private int memory;
+
+    private Calculator() {
+        this.memory = 0;
+    }
+}
+```
+
+```java
+@Modify(Calculator.class)
+public abstract class CalculatorMod {
+    @Provide
+    private int memory;
+
+    @Constructor
+    public CalculatorMod(int initial) {
+        this.memory = initial;
+    }
+}
+```
+
+After the modification `Calculator` has an additional `public Calculator(int initial)` constructor and `Calculator()` stays private. A `private CalculatorMod(int initial)` would add a `private Calculator(int initial)`.
 
 [**Back to info**](#info)
 
@@ -560,12 +609,14 @@ Markers relax the access of the target class and of its members. They are ordina
 | `@Extend` field / method | access of the member that is added to the target |
 | `@Provide` field | access of the existing target field, found by name |
 | `@Provide` method | access of the existing target method, found by name and descriptor |
+| constructor of the modify class | access of the existing target constructor, found by the parameter list (`@Visible` only) |
 
 **Rules:**
 
 - Markers only relax access, so a marker on an element that already is in the requested state is a no-op.
 - For `@Provide` the target is compared with the source **after** the marker is applied, so the declaration repeats the state the target will have: `@Provide @Visible public int value` matches a `private int value` target, `@Provide @Mutable private int value` matches a `private final int value` target.
 - Markers on `@Inject` methods and on members without `@Provide`/`@Extend` are rejected.
+- `@Visible` on a constructor of the modify class makes the target constructor with the same parameter list `public`. If the target has no such constructor, `ModifyFormatException` is printed while parsing and the marker is skipped, like a missing `@Provide` member. `@Mutable` cannot be applied to a constructor.
 - Removing `final` from a `static` field drops its `ConstantValue`.
 - Marker annotations are never copied into the target class.
 - A marker that cannot be applied fails its whole modify class: all changes of the class are rolled back (see [@Modify](#modify) atomicity).
@@ -583,7 +634,10 @@ Markers relax the access of the target class and of its members. They are ordina
 @Visible
 @Modify(Test1.class)
 public abstract class Test1Modify {
-}                                                           // Test1 becomes public
+    @Visible
+    Test1Modify(int value) {
+    }
+}                                                           // Test1 becomes public and Test1(int) becomes public
 
 @Mutable
 @Modify(Test1.class)

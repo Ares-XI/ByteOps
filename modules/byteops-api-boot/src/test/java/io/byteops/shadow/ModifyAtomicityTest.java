@@ -2,10 +2,12 @@ package io.byteops.shadow;
 
 import fixtures.AtomicityOther;
 import fixtures.AtomicityTarget;
+import fixtures.MarkerTargets;
 import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.format.ModifyClass;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
+import io.byteops.internal.format.functional.ExtendConstructor;
 import io.byteops.internal.format.functional.ExtendField;
 import io.byteops.internal.format.functional.ExtendMethod;
 import io.byteops.internal.format.functional.InterfaceImplementation;
@@ -60,6 +62,7 @@ class ModifyAtomicityTest {
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(modifyJar))) {
             addClass(out, BundleAMixin.class);
             addClass(out, BundleBMixin.class);
+            addClass(out, ConflictingFieldMixin.class);
         }
 
         classLoader = new TestJarClassLoader();
@@ -87,7 +90,7 @@ class ModifyAtomicityTest {
         ExtendField first = new ExtendField(BundleAMixin.class.getDeclaredField("first"), AtomicityTarget.class);
         ModifyClass valid = new ModifyClass(BundleAMixin.class, AtomicityTarget.class,
                 new ProvideField[0], new ExtendField[]{first}, new ProvideMethod[0],
-                new ExtendMethod[0], new Injector[0], new InterfaceImplementation[0], MarkerModifier.EMPTY);
+                new ExtendMethod[0], new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], MarkerModifier.EMPTY);
 
         ExtendMethod hook = new ExtendMethod(BundleBMixin.class.getDeclaredMethod("bundleBHook"), AtomicityTarget.class,
                 new ProvideField[0], new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0]);
@@ -95,7 +98,7 @@ class ModifyAtomicityTest {
                 new ProvideField[0], new ExtendField[0], new ProvideMethod[0], new ExtendMethod[0]);
         ModifyClass broken = new ModifyClass(BundleBMixin.class, AtomicityTarget.class,
                 new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
-                new ExtendMethod[]{hook}, new Injector[]{injector},
+                new ExtendMethod[]{hook}, new ExtendConstructor[0], new Injector[]{injector},
                 new InterfaceImplementation[]{new InterfaceImplementation(AtomicityTarget.class, MissingMethods.class)},
                 MarkerModifier.EMPTY);
 
@@ -125,6 +128,12 @@ class ModifyAtomicityTest {
     void extendFieldReportsForeignTargetInsteadOfSilentlySkipping() throws Exception {
         ExtendField first = new ExtendField(BundleAMixin.class.getDeclaredField("first"), AtomicityTarget.class);
         assertThrows(ModifyFormatException.class, () -> first.modify(readClassBytes(AtomicityOther.class)));
+    }
+
+    @Test
+    void extendFieldReportsNameThatAlreadyExistsInTarget() throws Exception {
+        ExtendField conflicting = new ExtendField(ConflictingFieldMixin.class.getDeclaredField("privateField"), MarkerTargets.class);
+        assertThrows(ModifyFormatException.class, () -> conflicting.modify(readClassBytes(MarkerTargets.class)));
     }
 
     @Test
@@ -226,6 +235,11 @@ class ModifyAtomicityTest {
         private InjectResult<Void> onValue() {
             return InjectResult.pass();
         }
+    }
+
+    @Modify(MarkerTargets.class)
+    public abstract static class ConflictingFieldMixin {
+        @Extend private int privateField;
     }
 
     private static final class ChildLoader extends ClassLoader {

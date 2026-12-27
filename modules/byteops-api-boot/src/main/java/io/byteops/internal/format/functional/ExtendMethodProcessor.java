@@ -13,13 +13,17 @@ import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
 
 import java.io.PrintStream;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.*;
 
 final class ExtendMethodProcessor {
     private static final String LAMBDA_PREFIX = "lambda$";
+    private static final int CONSTRUCTOR_ACCESS_MASK = Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED | Opcodes.ACC_PRIVATE | Opcodes.ACC_VARARGS | Opcodes.ACC_SYNTHETIC;
 
-    private final Method sourceMethod;
+    private final String sourceName;
+    private final String sourceDescriptor;
+    private final boolean constructor;
     private final Class<?> targetClass;
     private final String sourceOwner;
     private final String targetOwner;
@@ -31,29 +35,45 @@ final class ExtendMethodProcessor {
     private final Map<MemberKey, String> methodTargets = new HashMap<>();
 
     ExtendMethodProcessor(Method sourceMethod, Class<?> targetClass, ProvideField[] provideFields, ExtendField[] extendFields, ProvideMethod[] provideMethods, MarkerFlags markers) {
-        this.sourceMethod = sourceMethod;
+        this(sourceMethod == null ? null : sourceMethod.getDeclaringClass(),
+                sourceMethod == null ? null : sourceMethod.getName(),
+                sourceMethod == null ? null : DescriptorFormat.getMethodDescriptor(sourceMethod),
+                false, targetClass, provideFields, extendFields, provideMethods, markers);
+    }
+
+    ExtendMethodProcessor(Constructor<?> sourceConstructor, Class<?> targetClass, ProvideField[] provideFields, ExtendField[] extendFields, ProvideMethod[] provideMethods, MarkerFlags markers) {
+        this(sourceConstructor == null ? null : sourceConstructor.getDeclaringClass(),
+                "<init>",
+                sourceConstructor == null ? null : DescriptorFormat.getConstructorDescriptor(sourceConstructor),
+                true, targetClass, provideFields, extendFields, provideMethods, markers);
+    }
+
+    private ExtendMethodProcessor(Class<?> sourceClass, String sourceName, String sourceDescriptor, boolean constructor, Class<?> targetClass, ProvideField[] provideFields, ExtendField[] extendFields, ProvideMethod[] provideMethods, MarkerFlags markers) {
+        this.sourceName = sourceName;
+        this.sourceDescriptor = sourceDescriptor;
+        this.constructor = constructor;
         this.targetClass = targetClass;
         this.markers = markers == null ? MarkerFlags.EMPTY : markers;
-        this.sourceOwner = sourceMethod == null ? null : internalName(sourceMethod.getDeclaringClass());
+        this.sourceOwner = sourceClass == null ? null : internalName(sourceClass);
         this.targetOwner = targetClass == null ? null : internalName(targetClass);
 
         byte[] bytes = null;
         try {
             JarClassLoader loader = JarClassLoader.getInstance();
-            if (loader != null) bytes = loader.getClassBytes(sourceMethod.getDeclaringClass().getName());
+            if (loader != null && sourceClass != null) bytes = loader.getClassBytes(sourceClass.getName());
         } catch (Throwable t) {
-            log("cannot read source class: " + sourceMethod.getDeclaringClass().getName(), t);
+            log("cannot read source class: " + (sourceClass == null ? "<null>" : sourceClass.getName()), t);
         }
         this.sourceClassBytes = bytes;
 
         try {
-            addMethodTarget(sourceMethod);
+            addMethodTarget(sourceOwner, sourceName, sourceDescriptor);
             if (provideMethods != null) for (ProvideMethod method : provideMethods) addMethodTarget(method.method());
             if (provideFields != null) for (ProvideField field : provideFields) addFieldTarget(field.field());
             if (extendFields != null) for (ExtendField field : extendFields) addFieldTarget(field);
         } catch (Throwable t) {
             this.preparationError = t;
-            log("failed to prepare member mappings for " + sourceMethod, t);
+            log("failed to prepare member mappings for " + describeSource(), t);
         }
     }
 
@@ -69,11 +89,24 @@ final class ExtendMethodProcessor {
         }
     }
 
+    void registerConstructors(ExtendConstructor[] allConstructors) {
+        if (allConstructors == null) return;
+        for (ExtendConstructor extendConstructor : allConstructors) {
+            if (extendConstructor == null || extendConstructor.getConstructor() == null) continue;
+            try {
+                Constructor<?> source = extendConstructor.getConstructor();
+                addMethodTarget(internalName(source.getDeclaringClass()), "<init>", DescriptorFormat.getConstructorDescriptor(source));
+            } catch (Throwable t) {
+                log("failed to register @Constructor " + extendConstructor.getConstructor(), t);
+            }
+        }
+    }
+
     byte[] apply(byte[] targetClassBytes) {
         if (targetClassBytes == null || targetClassBytes.length == 0) return targetClassBytes;
-        if (preparationError != null) throw new ModifyInternalException(preparationError, "failed to prepare @Extend method " + sourceMethod);
-        if (targetClass == null || targetOwner == null) throw new ModifyInternalException("target class is unavailable for " + sourceMethod);
-        if (sourceClassBytes == null) throw new ModifyInternalException("source bytecode is unavailable for " + sourceMethod);
+        if (preparationError != null) throw new ModifyInternalException(preparationError, "failed to prepare " + describeSource());
+        if (targetClass == null || targetOwner == null) throw new ModifyInternalException("target class is unavailable for " + describeSource());
+        if (sourceClassBytes == null) throw new ModifyInternalException("source bytecode is unavailable for " + describeSource());
 
         try {
             ClassReader targetReader = new ClassReader(targetClassBytes);
@@ -83,17 +116,29 @@ final class ExtendMethodProcessor {
             if ((targetNode.access & Opcodes.ACC_MODULE) != 0 || (targetNode.access & Opcodes.ACC_ANNOTATION) != 0) throw new ModifyFormatException("cannot extend annotation/module: " + targetNode.name);
             if (!targetNode.name.equals(targetOwner)) throw new ModifyFormatException("target class mismatch: expected " + targetOwner + ", got " + targetNode.name);
 
-            String methodDescriptor = DescriptorFormat.getMethodDescriptor(sourceMethod);
-            if (findMethod(targetNode, sourceMethod.getName(), methodDescriptor) != null) throw new ModifyFormatException("method already exists in target: " + sourceMethod.getName() + methodDescriptor);
+            if (findMethod(targetNode, sourceName, sourceDescriptor) != null) {
+                throw new ModifyFormatException(constructor
+                        ? "constructor already exists in target: " + sourceName + sourceDescriptor
+                        : "method already exists in target: " + sourceName + sourceDescriptor);
+            }
 
             ClassNode sourceNode = new ClassNode();
             new ClassReader(sourceClassBytes).accept(sourceNode, 0);
 
-            MethodNode template = findMethod(sourceNode, sourceMethod.getName(), methodDescriptor);
-            if (template == null) throw new ModifyInternalException("source method not found: " + sourceMethod.getName() + methodDescriptor);
-            if ((template.access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) throw new ModifyFormatException("@Extend method cannot be abstract/native: " + sourceMethod);
-            if (template.name.equals("<init>") || template.name.equals("<clinit>")) throw new ModifyFormatException("@Extend cannot be applied to constructors");
-            if ((targetNode.access & Opcodes.ACC_INTERFACE) != 0 && (template.access & Opcodes.ACC_STATIC) == 0) throw new ModifyFormatException("instance @Extend method cannot be added to an interface: " + sourceMethod);
+            MethodNode template = findMethod(sourceNode, sourceName, sourceDescriptor);
+            if (template == null) throw new ModifyInternalException("source " + (constructor ? "constructor" : "method") + " not found: " + sourceName + sourceDescriptor);
+            if ((template.access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) throw new ModifyFormatException((constructor ? "@Constructor cannot be abstract/native: " : "@Extend method cannot be abstract/native: ") + describeSource());
+
+            if (constructor) {
+                if ((targetNode.access & (Opcodes.ACC_INTERFACE | Opcodes.ACC_ANNOTATION | Opcodes.ACC_ENUM | Opcodes.ACC_MODULE)) != 0) throw new ModifyFormatException("cannot add a constructor to interface/annotation/enum/module: " + targetNode.name);
+                if (!template.name.equals("<init>")) throw new ModifyFormatException("@Constructor must be applied to a constructor: " + describeSource());
+                String sourceSuperName = sourceNode.superName;
+                String targetSuperName = targetNode.superName;
+                if (sourceSuperName == null ? targetSuperName != null : !sourceSuperName.equals(targetSuperName)) throw new ModifyFormatException("@Constructor requires the modify class superclass (" + sourceSuperName + ") to match the target superclass (" + targetSuperName + ")");
+            } else {
+                if (template.name.equals("<init>") || template.name.equals("<clinit>")) throw new ModifyFormatException("@Extend cannot be applied to constructors");
+                if ((targetNode.access & Opcodes.ACC_INTERFACE) != 0 && (template.access & Opcodes.ACC_STATIC) == 0) throw new ModifyFormatException("instance @Extend method cannot be added to an interface: " + describeSource());
+            }
 
             stripByteOpsAnnotations(template);
 
@@ -101,7 +146,8 @@ final class ExtendMethodProcessor {
             Set<String> visiting = new HashSet<>();
             remapMethod(template, sourceNode, helpers, visiting);
 
-            if (!markers.isEmpty()) template.access = markers.apply(template.access);
+            if (constructor) template.access &= CONSTRUCTOR_ACCESS_MASK;
+            else if (!markers.isEmpty()) template.access = markers.apply(template.access);
 
             targetNode.methods.add(template);
             for (MethodNode helper : helpers.values()) if (findMethod(targetNode, helper.name, helper.desc) == null) targetNode.methods.add(helper);
@@ -110,12 +156,16 @@ final class ExtendMethodProcessor {
             targetNode.accept(writer);
             return writer.toByteArray();
         } catch (ModifyFormatException | ModifyInternalException e) {
-            log("failed to extend method " + sourceMethod + " in " + targetOwner, e);
+            log("failed to apply " + describeSource() + " in " + targetOwner, e);
             throw e;
         } catch (Throwable t) {
-            log("failed to extend method " + sourceMethod + " in " + targetOwner, t);
-            throw new ModifyInternalException(t, "failed to extend method " + sourceMethod + " in " + targetOwner);
+            log("failed to apply " + describeSource() + " in " + targetOwner, t);
+            throw new ModifyInternalException(t, "failed to apply " + describeSource() + " in " + targetOwner);
         }
+    }
+
+    private String describeSource() {
+        return (constructor ? "@Constructor " : "@Extend ") + sourceOwner + "." + sourceName + sourceDescriptor;
     }
 
     private void stripByteOpsAnnotations(MethodNode method) {
@@ -189,7 +239,10 @@ final class ExtendMethodProcessor {
         if (!insn.owner.equals(sourceOwner)) return;
 
         MethodNode helper = findMethod(sourceNode, insn.name, originalDesc);
-        if (helper == null || isNotSyntheticHelper(helper)) throw new ModifyFormatException("unresolved @Extend method reference: " + insn.owner + "." + insn.name + insn.desc);
+        if (helper == null || isNotSyntheticHelper(helper)) {
+            if (insn.name.equals("<init>")) throw new ModifyFormatException("this(...) must delegate to another @Constructor: " + insn.owner + ".<init>" + originalDesc);
+            throw new ModifyFormatException("unresolved @Extend method reference: " + insn.owner + "." + insn.name + insn.desc);
+        }
         addHelper(helper, sourceNode, helpers, visiting);
         insn.owner = targetOwner;
     }
@@ -322,9 +375,13 @@ final class ExtendMethodProcessor {
     }
 
     private void addMethodTarget(Method method) {
-        if (method == null || targetOwner == null) return;
-        String owner = internalName(method.getDeclaringClass());
-        methodTargets.put(new MemberKey(owner, method.getName(), DescriptorFormat.getMethodDescriptor(method)), targetOwner);
+        if (method == null) return;
+        addMethodTarget(internalName(method.getDeclaringClass()), method.getName(), DescriptorFormat.getMethodDescriptor(method));
+    }
+
+    private void addMethodTarget(String owner, String name, String descriptor) {
+        if (owner == null || name == null || descriptor == null || targetOwner == null) return;
+        methodTargets.put(new MemberKey(owner, name, descriptor), targetOwner);
     }
 
     private void addFieldTarget(java.lang.reflect.Field field) {
