@@ -32,10 +32,6 @@ public final class MarkerModifier implements FunctionalModifier {
         return targets.length == 0;
     }
 
-    public MarkerTarget[] targets() {
-        return targets.clone();
-    }
-
     @Override
     public byte[] modify(byte[] classBytes) {
         if (classBytes == null || classBytes.length == 0) return classBytes;

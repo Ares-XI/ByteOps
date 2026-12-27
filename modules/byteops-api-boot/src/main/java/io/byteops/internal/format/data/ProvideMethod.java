@@ -23,10 +23,6 @@ public final class ProvideMethod {
         return method;
     }
 
-    /**
-     * Access flags the source declares with marker annotations; they are applied to the target method
-     * before the source and the target are compared.
-     */
     public MarkerFlags markers() {
         return markers;
     }

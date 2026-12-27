@@ -32,10 +32,6 @@ public final class BootManager {
         InternalBootManager.getInstance().init(inst, libs, classpath, name, version, configName, logParser, blockedClasses.toArray(new Class<?>[0]), printStream);
     }
 
-    /**
-     * Stops ByteOps, removes its transformer and releases opened JAR files/caches.
-     * Safe to call multiple times.
-     */
     public static void shutdown() {
         InternalBootManager.getInstance().shutdown();
     }

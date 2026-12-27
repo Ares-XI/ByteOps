@@ -10,26 +10,12 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 import java.util.Properties;
 
-/**
- * SHA-256 integrity check for the bundled native libraries.
- *
- * <p>Digests live in the {@code native/checksums.properties} resource, one
- * {@code <file name>=<sha-256 hex>} entry per binary. The check itself is advisory:
- * {@link #check(ClassLoader, String, byte[])} returns a description of the mismatch instead of
- * throwing, and the caller decides whether the library may be loaded.
- */
 @ApiStatus.Internal
 public final class NativeChecksums {
     public static final String MANIFEST = "native/checksums.properties";
 
     private NativeChecksums() {}
 
-    /**
-     * @param loader       class loader that provides the bundled resources, {@code null} for the system one
-     * @param resourcePath full resource path, e.g. {@code native/class-loader-library-x64.dll}
-     * @param libraryBytes bytes of the library that are about to be loaded
-     * @return {@code null} when the bytes match the manifest, otherwise a description of the problem
-     */
     public static String check(ClassLoader loader, String resourcePath, byte[] libraryBytes) {
         try {
             String expected = expected(loader, resourcePath);

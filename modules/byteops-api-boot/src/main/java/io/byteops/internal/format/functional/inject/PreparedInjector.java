@@ -6,7 +6,7 @@ import org.objectweb.asm.tree.MethodNode;
 
 import java.util.List;
 
-final class PreparedInjector {
+public final class PreparedInjector {
     final Injector injector;
     final MethodNode targetMethod;
     final List<AbstractInsnNode> points;
