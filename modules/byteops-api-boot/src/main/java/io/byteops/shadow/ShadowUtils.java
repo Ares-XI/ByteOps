@@ -140,7 +140,11 @@ public abstract class ShadowUtils {
             throw new ModifyInternalException(e);
         }
 
-        NativeChecksums.verify(loader, resourcePath, libraryBytes);
+        String checksumProblem = NativeChecksums.check(loader, resourcePath, libraryBytes);
+        if (checksumProblem != null) {
+            printStream().println("[WARN]: native library is not loaded: " + checksumProblem);
+            return;
+        }
 
         File file;
         try {

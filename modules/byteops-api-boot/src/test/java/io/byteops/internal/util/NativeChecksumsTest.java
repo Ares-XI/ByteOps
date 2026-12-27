@@ -1,6 +1,5 @@
 package io.byteops.internal.util;
 
-import io.byteops.internal.exceptions.ModifyInternalException;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -14,15 +13,14 @@ import java.util.List;
 import java.util.Properties;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@code native/checksums.properties} must match the bundled binaries: a rebuilt library without a
- * manifest update has to fail the check instead of being loaded.
+ * manifest update is reported by {@link NativeChecksums#check} and the caller skips the load.
  */
 class NativeChecksumsTest {
     private static final ClassLoader LOADER = NativeChecksumsTest.class.getClassLoader();
@@ -37,8 +35,8 @@ class NativeChecksumsTest {
     void manifestMatchesEveryBundledLibrary() throws Exception {
         for (String path : bundledLibraries()) {
             byte[] bytes = read(path);
-            assertEquals(NativeChecksums.sha256(bytes), NativeChecksums.expected(LOADER, path), "checksums.properties is stale for " + path);
-            assertDoesNotThrow(() -> NativeChecksums.verify(LOADER, path, bytes));
+            assertEquals(NativeChecksums.sha256(bytes), manifestDigest(path), "checksums.properties is stale for " + path);
+            assertNull(NativeChecksums.check(LOADER, path, bytes), "checksum check must pass for " + path);
         }
     }
 
@@ -46,33 +44,38 @@ class NativeChecksumsTest {
     void manifestHasNoStaleEntries() throws Exception {
         Set<String> names = new HashSet<>();
         for (String path : bundledLibraries()) names.add(path.substring(path.lastIndexOf('/') + 1));
-        assertEquals(names, manifestNames());
+        assertEquals(names, manifest().stringPropertyNames());
     }
 
     @Test
-    void verifyRejectsTamperedLibrary() throws Exception {
+    void checkReportsTamperedLibrary() throws Exception {
         String path = "native/class-loader-library-x64.dll";
         byte[] tampered = read(path);
         tampered[tampered.length - 1] ^= 0x01;
 
-        ModifyInternalException e = assertThrows(ModifyInternalException.class, () -> NativeChecksums.verify(LOADER, path, tampered));
-        assertTrue(e.getMessage().contains("checksum mismatch"), e.getMessage());
+        String problem = NativeChecksums.check(LOADER, path, tampered);
+
+        assertNotNull(problem);
+        assertTrue(problem.contains("checksum mismatch"), problem);
     }
 
     @Test
-    void missingEntryIsRejected() {
-        ModifyInternalException e = assertThrows(ModifyInternalException.class,
-                () -> NativeChecksums.expected(LOADER, "native/class-loader-library-arm64.so"));
-        assertTrue(e.getMessage().contains("checksum is missing"), e.getMessage());
+    void checkReportsMissingEntry() {
+        String problem = NativeChecksums.check(LOADER, "native/class-loader-library-arm64.so", new byte[1]);
+
+        assertNotNull(problem);
+        assertTrue(problem.contains("checksum is missing"), problem);
     }
 
     @Test
-    void missingManifestIsRejected() {
+    void checkReportsMissingManifest() {
         ClassLoader withoutResources = new ClassLoader(null) {
         };
-        ModifyInternalException e = assertThrows(ModifyInternalException.class,
-                () -> NativeChecksums.expected(withoutResources, "native/class-loader-library-x64.dll"));
-        assertTrue(e.getMessage().contains("manifest not found"), e.getMessage());
+
+        String problem = NativeChecksums.check(withoutResources, "native/class-loader-library-x64.dll", new byte[1]);
+
+        assertNotNull(problem);
+        assertTrue(problem.contains("manifest not found"), problem);
     }
 
     private static List<String> bundledLibraries() {
@@ -85,13 +88,17 @@ class NativeChecksumsTest {
         return paths;
     }
 
-    private static Set<String> manifestNames() throws IOException {
+    private static String manifestDigest(String path) throws IOException {
+        return manifest().getProperty(path.substring(path.lastIndexOf('/') + 1));
+    }
+
+    private static Properties manifest() throws IOException {
         Properties properties = new Properties();
         try (InputStream input = LOADER.getResourceAsStream(NativeChecksums.MANIFEST)) {
             assertNotNull(input, NativeChecksums.MANIFEST);
             properties.load(input);
         }
-        return properties.stringPropertyNames();
+        return properties;
     }
 
     private static byte[] read(String path) throws IOException {

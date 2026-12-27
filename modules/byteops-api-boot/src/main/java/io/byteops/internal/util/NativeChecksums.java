@@ -14,9 +14,9 @@ import java.util.Properties;
  * SHA-256 integrity check for the bundled native libraries.
  *
  * <p>Digests live in the {@code native/checksums.properties} resource, one
- * {@code <file name>=<sha-256 hex>} entry per binary. {@link #verify(ClassLoader, String, byte[])}
- * is called before {@code System.load}: a binary without an entry or with a different digest is
- * never loaded.
+ * {@code <file name>=<sha-256 hex>} entry per binary. The check itself is advisory:
+ * {@link #check(ClassLoader, String, byte[])} returns a description of the mismatch instead of
+ * throwing, and the caller decides whether the library may be loaded.
  */
 @ApiStatus.Internal
 public final class NativeChecksums {
@@ -27,26 +27,17 @@ public final class NativeChecksums {
     /**
      * @param loader       class loader that provides the bundled resources, {@code null} for the system one
      * @param resourcePath full resource path, e.g. {@code native/class-loader-library-x64.dll}
-     * @return expected SHA-256 in lower case hex
-     * @throws ModifyInternalException when the manifest or the entry for the library is missing
+     * @param libraryBytes bytes of the library that are about to be loaded
+     * @return {@code null} when the bytes match the manifest, otherwise a description of the problem
      */
-    public static String expected(ClassLoader loader, String resourcePath) {
-        String name = name(resourcePath);
-        String expected = manifest(loader).getProperty(name);
-        if (expected == null || expected.trim().isEmpty()) {
-            throw new ModifyInternalException("native checksum is missing for " + name + " in " + MANIFEST);
-        }
-        return expected.trim().toLowerCase(Locale.ROOT);
-    }
-
-    /**
-     * @throws ModifyInternalException when the bytes do not match the manifest
-     */
-    public static void verify(ClassLoader loader, String resourcePath, byte[] libraryBytes) {
-        String expected = expected(loader, resourcePath);
-        String actual = sha256(libraryBytes);
-        if (!expected.equals(actual)) {
-            throw new ModifyInternalException("native checksum mismatch for " + resourcePath + ": expected " + expected + ", got " + actual);
+    public static String check(ClassLoader loader, String resourcePath, byte[] libraryBytes) {
+        try {
+            String expected = expected(loader, resourcePath);
+            String actual = sha256(libraryBytes);
+            if (expected.equals(actual)) return null;
+            return "native checksum mismatch for " + resourcePath + ": expected " + expected + ", got " + actual;
+        } catch (ModifyInternalException e) {
+            return e.getMessage();
         }
     }
 
@@ -56,6 +47,15 @@ public final class NativeChecksums {
         } catch (NoSuchAlgorithmException e) {
             throw new ModifyInternalException(e, "SHA-256 is not available");
         }
+    }
+
+    private static String expected(ClassLoader loader, String resourcePath) {
+        String name = name(resourcePath);
+        String expected = manifest(loader).getProperty(name);
+        if (expected == null || expected.trim().isEmpty()) {
+            throw new ModifyInternalException("native checksum is missing for " + name + " in " + MANIFEST);
+        }
+        return expected.trim().toLowerCase(Locale.ROOT);
     }
 
     private static Properties manifest(ClassLoader loader) {

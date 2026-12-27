@@ -90,7 +90,7 @@ This removes the transformer, closes opened JAR files and clears runtime caches.
 
 ### Native integrity:
 
-Bundled native libraries are verified by SHA-256 (`native/checksums.properties`) before loading: the digest is computed from the bundled bytes and compared with the manifest entry of the selected binary. A missing manifest, a missing entry or a different digest fails the boot with `ModifyInternalException` and the library is never loaded; the temporary file is removed when `System.load` fails. The checksum file must be updated after rebuilding a binary (`NativeChecksumsTest` fails on a stale manifest). Release signing should be performed in CI/release infrastructure; private signing keys are not stored in the repository.
+Bundled native libraries are checked by SHA-256 (`native/checksums.properties`) before loading: the digest is computed from the bundled bytes and compared with the manifest entry of the selected binary. The check is advisory: a missing manifest, a missing entry or a different digest prints `[WARN]: native library is not loaded: ...` and the library is not loaded, the boot continues without the native class loader hook (operations that need it fail later with a logged error; see also `ClassLoaderExtend.defineClass`). The checksum file must be updated after rebuilding a binary (`NativeChecksumsTest` fails on a stale manifest). Release signing should be performed in CI/release infrastructure; private signing keys are not stored in the repository.
 
 ### Flags to start:
 
