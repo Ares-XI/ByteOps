@@ -5,8 +5,6 @@ import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.format.FunctionalModifier;
 import io.byteops.internal.format.marker.MarkerFlags;
-import io.byteops.internal.format.marker.MarkerResolver;
-import io.byteops.internal.format.marker.MemberKind;
 import io.byteops.internal.instrumentation.JarClassLoader;
 import io.byteops.internal.util.DescriptorFormat;
 import org.jetbrains.annotations.ApiStatus;
@@ -68,7 +66,6 @@ public final class ExtendField implements FunctionalModifier {
             if ((classNode.access & Opcodes.ACC_MODULE) != 0 || (classNode.access & Opcodes.ACC_ANNOTATION) != 0) throw new ModifyFormatException("cannot extend annotation/module: " + classNode.name);
 
             FieldNode fieldNode = copyTemplate();
-            MarkerResolver.validateAccess(MemberKind.FIELD, fieldNode.access, classNode.name + "." + fieldNode.name);
             boolean targetIsInterface = targetClass.isInterface() || (classNode.access & Opcodes.ACC_INTERFACE) != 0;
             if (targetIsInterface) {
                 int required = Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL;
@@ -214,6 +211,7 @@ public final class ExtendField implements FunctionalModifier {
         if (annotations == null) return;
         annotations.removeIf(annotation -> annotation.desc != null && annotation.desc.startsWith("Lio/byteops/modify/"));
     }
+
     private void log(Throwable throwable) {
         PrintStream stream = InternalBootManager.getInstance().getPrintStream();
         if (stream == null) stream = System.out;

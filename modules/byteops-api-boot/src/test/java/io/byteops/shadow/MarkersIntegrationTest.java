@@ -17,11 +17,9 @@ import io.byteops.internal.instrumentation.JarClassLoader;
 import io.byteops.internal.instrumentation.TestJarClassLoader;
 import io.byteops.modify.Extend;
 import io.byteops.modify.Modify;
+import io.byteops.modify.Mutable;
 import io.byteops.modify.Provide;
-import io.byteops.modify.markers.add.Final;
-import io.byteops.modify.markers.add.Synchronized;
-import io.byteops.modify.markers.remove.NonFinal;
-import io.byteops.modify.markers.remove.NonSynchronized;
+import io.byteops.modify.Visible;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -35,6 +33,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -43,16 +42,21 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * End-to-end check of the marker pipeline: markers change access flags of the target class, of the
- * members added by {@code @Extend} and of the members referenced by {@code @Provide}, and a marker
- * that cannot be applied rolls the whole {@code @Modify} class back.
+ * End-to-end check of the marker pipeline: {@code @Visible} and {@code @Mutable} change the access
+ * flags of the target class, of the members added by {@code @Extend} and of the members referenced
+ * by {@code @Provide}; a marker that cannot be applied rolls the whole {@code @Modify} class back.
  */
 class MarkersIntegrationTest {
+    private static final MarkerFlags MUTABLE = new MarkerFlags(0, Opcodes.ACC_FINAL);
+    private static final MarkerFlags VISIBLE = new MarkerFlags(Opcodes.ACC_PUBLIC, Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED);
+
     private static Path modifyJar;
     private static TestJarClassLoader classLoader;
 
@@ -72,93 +76,6 @@ class MarkersIntegrationTest {
         instance.set(null, classLoader);
     }
 
-    @Test
-    void provideMembersLoseTheirFlags() throws Exception {
-        MarkerFlags removeFinal = new MarkerFlags(0, Opcodes.ACC_FINAL);
-        MarkerFlags removeSynchronized = new MarkerFlags(0, Opcodes.ACC_SYNCHRONIZED);
-        MarkerModifier markers = new MarkerModifier(Arrays.asList(
-                MarkerTarget.ofField("finalField", "I", removeFinal),
-                MarkerTarget.ofMethod("synchronizedMethod", "()I", removeSynchronized)
-        ));
-        ModifyClass bundle = new ModifyClass(ProvideMarkerMixin.class, MarkerTargets.class,
-                new ProvideField[]{new ProvideField(field(ProvideMarkerMixin.class, "finalField"), removeFinal)},
-                new ExtendField[0],
-                new ProvideMethod[]{new ProvideMethod(method(ProvideMarkerMixin.class, "synchronizedMethod"), removeSynchronized)},
-                new ExtendMethod[0], new Injector[0], new InterfaceImplementation[0], markers);
-        installRegistry(bundle);
-
-        byte[] transformed = transform(MarkerTargets.class);
-
-        assertNotNull(transformed);
-        assertEquals(0, field(transformed, "finalField").access & Opcodes.ACC_FINAL);
-        assertEquals(0, method(transformed, "synchronizedMethod").access & Opcodes.ACC_SYNCHRONIZED);
-
-        Class<?> target = load(MarkerTargets.class, transformed);
-        Object instance = target.getDeclaredConstructor().newInstance();
-        assertEquals(0, target.getMethod("synchronizedMethod").invoke(instance));
-    }
-
-    @Test
-    void extendMembersGainTheirFlags() throws Exception {
-        MarkerFlags addFinal = new MarkerFlags(Opcodes.ACC_FINAL, 0);
-        MarkerFlags addSynchronized = new MarkerFlags(Opcodes.ACC_SYNCHRONIZED, 0);
-
-        ExtendField flagged = new ExtendField(field(ExtendMarkerMixin.class, "flagged"), MarkerTargets.class, addFinal);
-        ExtendMethod hooked = new ExtendMethod(method(ExtendMarkerMixin.class, "hooked"), MarkerTargets.class,
-                new ProvideField[0], new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0], addSynchronized);
-        hooked.updateMethodMap(new ExtendMethod[]{hooked});
-
-        ModifyClass bundle = new ModifyClass(ExtendMarkerMixin.class, MarkerTargets.class,
-                new ProvideField[0], new ExtendField[]{flagged}, new ProvideMethod[0],
-                new ExtendMethod[]{hooked}, new Injector[0], new InterfaceImplementation[0], MarkerModifier.EMPTY);
-        installRegistry(bundle);
-
-        byte[] transformed = transform(MarkerTargets.class);
-
-        assertNotNull(transformed);
-        assertNotEquals(0, field(transformed, flagged.getTargetName()).access & Opcodes.ACC_FINAL);
-        assertNotEquals(0, method(transformed, "hooked").access & Opcodes.ACC_SYNCHRONIZED);
-
-        Class<?> target = load(MarkerTargets.class, transformed);
-        Object instance = target.getDeclaredConstructor().newInstance();
-        assertEquals(11, target.getMethod("hooked").invoke(instance));
-    }
-
-    @Test
-    void classMarkerChangesTargetAccess() throws Exception {
-        MarkerModifier markers = new MarkerModifier(Arrays.asList(MarkerTarget.ofClass(new MarkerFlags(0, Opcodes.ACC_FINAL))));
-        ModifyClass bundle = new ModifyClass(ClassMarkerMixin.class, FinalFixture.class,
-                new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
-                new ExtendMethod[0], new Injector[0], new InterfaceImplementation[0], markers);
-        installRegistry(bundle);
-
-        byte[] transformed = transform(FinalFixture.class);
-
-        assertNotNull(transformed);
-        assertEquals(0, read(transformed).access & Opcodes.ACC_FINAL);
-
-        Class<?> target = load(FinalFixture.class, transformed);
-        Object instance = target.getDeclaredConstructor().newInstance();
-        assertEquals(1, target.getMethod("value").invoke(instance));
-    }
-
-    @Test
-    void missingMarkerTargetRollsBackTheWholeBundle() throws Exception {
-        ExtendField flagged = new ExtendField(field(ExtendMarkerMixin.class, "flagged"), MarkerTargets.class);
-        MarkerModifier markers = new MarkerModifier(Arrays.asList(
-                MarkerTarget.ofField("absent", "I", new MarkerFlags(0, Opcodes.ACC_FINAL))
-        ));
-        ModifyClass bundle = new ModifyClass(ExtendMarkerMixin.class, MarkerTargets.class,
-                new ProvideField[0], new ExtendField[]{flagged}, new ProvideMethod[0],
-                new ExtendMethod[0], new Injector[0], new InterfaceImplementation[0], markers);
-        installRegistry(bundle);
-
-        byte[] transformed = transform(MarkerTargets.class);
-
-        assertNotNull(transformed);
-        assertNull(findField(transformed, flagged.getTargetName()), "the bundle must be rolled back completely");
-    }
-
     @AfterAll
     static void clearModifyClassLoader() throws Exception {
         Field instance = JarClassLoader.class.getDeclaredField("instance");
@@ -170,6 +87,116 @@ class MarkersIntegrationTest {
         Field registry = DataCacheRegistry.class.getDeclaredField("instance");
         registry.setAccessible(true);
         registry.set(null, null);
+    }
+
+    @Test
+    void provideMembersGetMarkers() throws Exception {
+        MarkerModifier markers = new MarkerModifier(Arrays.asList(
+                MarkerTarget.ofField("finalField", "I", MUTABLE),
+                MarkerTarget.ofField("privateField", "I", VISIBLE),
+                MarkerTarget.ofMethod("privateMethod", "()I", VISIBLE)
+        ));
+        ModifyClass bundle = new ModifyClass(ProvideMarkerMixin.class, MarkerTargets.class,
+                new ProvideField[]{
+                        new ProvideField(field(ProvideMarkerMixin.class, "finalField"), MUTABLE),
+                        new ProvideField(field(ProvideMarkerMixin.class, "privateField"), VISIBLE)
+                },
+                new ExtendField[0],
+                new ProvideMethod[]{new ProvideMethod(method(ProvideMarkerMixin.class, "privateMethod"), VISIBLE)},
+                new ExtendMethod[0], new Injector[0], new InterfaceImplementation[0], markers);
+        installRegistry(bundle);
+
+        byte[] transformed = transform(MarkerTargets.class);
+
+        assertNotNull(transformed);
+        assertEquals(0, field(transformed, "finalField").access & Opcodes.ACC_FINAL);
+        assertNotEquals(0, field(transformed, "privateField").access & Opcodes.ACC_PUBLIC);
+        assertEquals(0, field(transformed, "privateField").access & Opcodes.ACC_PRIVATE);
+        assertNotEquals(0, method(transformed, "privateMethod").access & Opcodes.ACC_PUBLIC);
+        assertEquals(0, method(transformed, "privateMethod").access & Opcodes.ACC_PRIVATE);
+
+        Class<?> target = load(MarkerTargets.class, transformed);
+        assertFalse(Modifier.isFinal(target.getDeclaredField("finalField").getModifiers()));
+        assertTrue(Modifier.isPublic(target.getDeclaredField("privateField").getModifiers()));
+        assertTrue(Modifier.isPublic(target.getDeclaredMethod("privateMethod").getModifiers()));
+        assertEquals(42, target.getMethod("plainMethod").invoke(target.getDeclaredConstructor().newInstance()));
+    }
+
+    @Test
+    void extendMembersGetMarkers() throws Exception {
+        ExtendField flagged = new ExtendField(field(ExtendMarkerMixin.class, "flagged"), MarkerTargets.class, VISIBLE);
+        ExtendMethod hooked = new ExtendMethod(method(ExtendMarkerMixin.class, "hooked"), MarkerTargets.class,
+                new ProvideField[0], new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0], MUTABLE);
+        hooked.updateMethodMap(new ExtendMethod[]{hooked});
+
+        ModifyClass bundle = new ModifyClass(ExtendMarkerMixin.class, MarkerTargets.class,
+                new ProvideField[0], new ExtendField[]{flagged}, new ProvideMethod[0],
+                new ExtendMethod[]{hooked}, new Injector[0], new InterfaceImplementation[0], MarkerModifier.EMPTY);
+        installRegistry(bundle);
+
+        byte[] transformed = transform(MarkerTargets.class);
+
+        assertNotNull(transformed);
+        FieldNode added = field(transformed, flagged.getTargetName());
+        assertNotEquals(0, added.access & Opcodes.ACC_PUBLIC);
+        assertEquals(0, added.access & Opcodes.ACC_PRIVATE);
+        MethodNode hook = method(transformed, "hooked");
+        assertEquals(0, hook.access & Opcodes.ACC_FINAL);
+        assertNotEquals(0, hook.access & Opcodes.ACC_PUBLIC);
+
+        Class<?> target = load(MarkerTargets.class, transformed);
+        assertEquals(11, target.getMethod("hooked").invoke(target.getDeclaredConstructor().newInstance()));
+    }
+
+    @Test
+    void classMarkerMakesNestedTargetPublic() throws Exception {
+        Class<?> hidden = Class.forName("fixtures.PrivateNestedFixture$Hidden");
+        MarkerModifier markers = new MarkerModifier(Arrays.asList(MarkerTarget.ofClass(VISIBLE)));
+        ModifyClass bundle = new ModifyClass(ClassMarkerMixin.class, hidden,
+                new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
+                new ExtendMethod[0], new Injector[0], new InterfaceImplementation[0], markers);
+        installRegistry(bundle);
+
+        byte[] transformed = transform(hidden);
+
+        assertNotNull(transformed);
+        assertNotEquals(0, read(transformed).access & Opcodes.ACC_PUBLIC);
+
+        Class<?> target = load(hidden, transformed);
+        assertTrue(Modifier.isPublic(target.getModifiers()), "nested class must be public at runtime");
+    }
+
+    @Test
+    void classMarkerRemovesFinalFromTarget() throws Exception {
+        MarkerModifier markers = new MarkerModifier(Arrays.asList(MarkerTarget.ofClass(MUTABLE)));
+        ModifyClass bundle = new ModifyClass(ClassMarkerMixin.class, FinalFixture.class,
+                new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
+                new ExtendMethod[0], new Injector[0], new InterfaceImplementation[0], markers);
+        installRegistry(bundle);
+
+        byte[] transformed = transform(FinalFixture.class);
+
+        assertNotNull(transformed);
+        assertEquals(0, read(transformed).access & Opcodes.ACC_FINAL);
+
+        Class<?> target = load(FinalFixture.class, transformed);
+        assertFalse(Modifier.isFinal(target.getModifiers()));
+        assertEquals(1, target.getMethod("value").invoke(target.getDeclaredConstructor().newInstance()));
+    }
+
+    @Test
+    void missingMarkerTargetRollsBackTheWholeBundle() throws Exception {
+        ExtendField flagged = new ExtendField(field(ExtendMarkerMixin.class, "flagged"), MarkerTargets.class);
+        MarkerModifier markers = new MarkerModifier(Arrays.asList(MarkerTarget.ofField("absent", "I", MUTABLE)));
+        ModifyClass bundle = new ModifyClass(ExtendMarkerMixin.class, MarkerTargets.class,
+                new ProvideField[0], new ExtendField[]{flagged}, new ProvideMethod[0],
+                new ExtendMethod[0], new Injector[0], new InterfaceImplementation[0], markers);
+        installRegistry(bundle);
+
+        byte[] transformed = transform(MarkerTargets.class);
+
+        assertNotNull(transformed);
+        assertNull(findField(transformed, flagged.getTargetName()), "the bundle must be rolled back completely");
     }
 
     private static void installRegistry(ModifyClass... bundles) throws Exception {
@@ -262,26 +289,27 @@ class MarkersIntegrationTest {
 
     @Modify(MarkerTargets.class)
     public abstract static class ProvideMarkerMixin {
-        @Provide @NonFinal private int finalField;
+        @Provide @Mutable private int finalField;
 
-        @Provide @NonSynchronized
-        public int synchronizedMethod() {
+        @Provide @Visible public int privateField;
+
+        @Provide @Visible
+        public int privateMethod() {
             return 0;
         }
     }
 
     @Modify(MarkerTargets.class)
     public abstract static class ExtendMarkerMixin {
-        @Extend @Final private int flagged;
+        @Extend @Visible private int flagged;
 
-        @Extend @Synchronized
-        public int hooked() {
+        @Extend @Mutable
+        public final int hooked() {
             return 11;
         }
     }
 
     @Modify(FinalFixture.class)
-    @NonFinal
     public abstract static class ClassMarkerMixin {
     }
 
@@ -307,3 +335,4 @@ class MarkersIntegrationTest {
         }
     }
 }
+

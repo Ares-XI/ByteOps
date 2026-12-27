@@ -10,18 +10,12 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.InnerClassNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.io.PrintStream;
 import java.util.ArrayList;
 
-/**
- * Applies access flag overlays to the target class and to the members that already exist in it.
- *
- * <p>Markers of {@code @Extend} members are applied by {@code ExtendField} and {@code ExtendMethod}
- * themselves, because those members are created by them. This modifier covers the class itself and
- * the members referenced by {@code @Provide}.
- */
 @ApiStatus.Internal
 public final class MarkerModifier implements FunctionalModifier {
     public static final MarkerModifier EMPTY = new MarkerModifier(new ArrayList<MarkerTarget>());
@@ -70,24 +64,30 @@ public final class MarkerModifier implements FunctionalModifier {
         switch (target.kind()) {
             case CLASS: {
                 classNode.access = target.flags().apply(classNode.access);
-                MarkerResolver.validateAccess(MemberKind.CLASS, classNode.access, classNode.name);
+                applyToInnerClassEntry(classNode, target.flags());
                 return;
             }
             case FIELD: {
                 FieldNode field = findField(classNode, target);
                 field.access = target.flags().apply(field.access);
                 if ((target.flags().remove() & Opcodes.ACC_FINAL) != 0 && (field.access & Opcodes.ACC_STATIC) != 0) field.value = null;
-                MarkerResolver.validateAccess(MemberKind.FIELD, field.access, classNode.name + "." + field.name);
                 return;
             }
             case METHOD: {
                 MethodNode method = findMethod(classNode, target);
                 method.access = target.flags().apply(method.access);
-                MarkerResolver.validateAccess(MemberKind.METHOD, method.access, classNode.name + "." + method.name + method.desc);
                 return;
             }
             default:
                 throw new ModifyFormatException("unsupported marker target: " + target.describe());
+        }
+    }
+
+    private void applyToInnerClassEntry(ClassNode classNode, MarkerFlags flags) {
+        if (classNode.innerClasses == null) return;
+        for (InnerClassNode entry : classNode.innerClasses) {
+            if (!classNode.name.equals(entry.name)) continue;
+            entry.access = flags.apply(entry.access);
         }
     }
 

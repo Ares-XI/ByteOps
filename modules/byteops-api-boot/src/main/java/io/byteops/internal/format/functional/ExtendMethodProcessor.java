@@ -4,8 +4,6 @@ import io.byteops.internal.InternalBootManager;
 import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.format.marker.MarkerFlags;
-import io.byteops.internal.format.marker.MarkerResolver;
-import io.byteops.internal.format.marker.MemberKind;
 import io.byteops.internal.util.MemberMapping;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
@@ -104,7 +102,6 @@ final class ExtendMethodProcessor {
             remapMethod(template, sourceNode, helpers, visiting);
 
             if (!markers.isEmpty()) template.access = markers.apply(template.access);
-            MarkerResolver.validateAccess(MemberKind.METHOD, template.access, targetOwner + "." + template.name + template.desc);
 
             targetNode.methods.add(template);
             for (MethodNode helper : helpers.values()) if (findMethod(targetNode, helper.name, helper.desc) == null) targetNode.methods.add(helper);

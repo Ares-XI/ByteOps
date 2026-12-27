@@ -4,6 +4,7 @@ import io.byteops.internal.InternalBootManager;
 import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.instrumentation.FormatModifyTransformer;
 import io.byteops.internal.util.ClassLoaderExtend;
+import io.byteops.internal.util.NativeChecksums;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.io.File;
@@ -123,7 +124,8 @@ public abstract class ShadowUtils {
         String osExt = osName.substring(osName.lastIndexOf("."));
 
         String resourcePath = "native/class-loader-library-" + osBit + osExt;
-        URL url = ClassLoaderExtend.class.getClassLoader().getResource(resourcePath);
+        ClassLoader loader = ClassLoaderExtend.class.getClassLoader();
+        URL url = loader == null ? ClassLoader.getSystemResource(resourcePath) : loader.getResource(resourcePath);
 
         if(url == null) throw new ModifyInternalException("resource not found: " + resourcePath);
 
@@ -138,6 +140,8 @@ public abstract class ShadowUtils {
             throw new ModifyInternalException(e);
         }
 
+        NativeChecksums.verify(loader, resourcePath, libraryBytes);
+
         File file;
         try {
             file = File.createTempFile(osName.substring(0, osName.lastIndexOf(".")), osExt);
@@ -146,7 +150,16 @@ public abstract class ShadowUtils {
             throw new ModifyInternalException(e);
         }
 
-        System.load(file.toPath().toString());
+        try {
+            System.load(file.toPath().toString());
+        } catch (Throwable t) {
+            try {
+                Files.deleteIfExists(file.toPath());
+            } catch (IOException ignored) {
+                // Best effort: the original load failure is what the caller has to see.
+            }
+            throw t;
+        }
         file.deleteOnExit();
     }
 }

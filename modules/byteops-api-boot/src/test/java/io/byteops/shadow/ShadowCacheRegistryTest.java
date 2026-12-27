@@ -17,18 +17,27 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * target modifiers are compared after the marker overlay is applied.
  */
 class ShadowCacheRegistryTest {
+    private static final MarkerFlags MUTABLE = new MarkerFlags(0, Opcodes.ACC_FINAL);
+    private static final MarkerFlags VISIBLE = new MarkerFlags(Opcodes.ACC_PUBLIC, Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED);
 
     @Test
-    void provideFieldValidationAppliesMarkersBeforeComparison() {
+    void provideFieldFinalIsComparedAfterMarkers() {
         Field provided = field(ProvidedMembers.class, "finalField");
-        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideField(provided, MarkerTargets.class, new MarkerFlags(0, Opcodes.ACC_FINAL)));
+        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideField(provided, MarkerTargets.class, MUTABLE));
         assertThrows(ModifyFormatException.class, () -> ShadowCacheRegistry.validateProvideField(provided, MarkerTargets.class, MarkerFlags.EMPTY));
     }
 
     @Test
-    void provideMethodValidationAppliesMarkersBeforeComparison() {
-        Method provided = method(ProvidedMembers.class, "synchronizedMethod");
-        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideMethod(provided, MarkerTargets.class, new MarkerFlags(0, Opcodes.ACC_SYNCHRONIZED)));
+    void provideFieldVisibilityIsComparedAfterMarkers() {
+        Field provided = field(ProvidedMembers.class, "privateField");
+        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideField(provided, MarkerTargets.class, VISIBLE));
+        assertThrows(ModifyFormatException.class, () -> ShadowCacheRegistry.validateProvideField(provided, MarkerTargets.class, MarkerFlags.EMPTY));
+    }
+
+    @Test
+    void provideMethodVisibilityIsComparedAfterMarkers() {
+        Method provided = method(ProvidedMembers.class, "privateMethod");
+        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideMethod(provided, MarkerTargets.class, VISIBLE));
         assertThrows(ModifyFormatException.class, () -> ShadowCacheRegistry.validateProvideMethod(provided, MarkerTargets.class, MarkerFlags.EMPTY));
     }
 
@@ -51,8 +60,9 @@ class ShadowCacheRegistryTest {
     @SuppressWarnings("unused")
     private static class ProvidedMembers {
         private int finalField;
+        public int privateField;
 
-        public int synchronizedMethod() {
+        public int privateMethod() {
             return 0;
         }
     }

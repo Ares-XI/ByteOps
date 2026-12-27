@@ -14,7 +14,6 @@ import io.byteops.internal.format.marker.MarkerFlags;
 import io.byteops.internal.format.marker.MarkerModifier;
 import io.byteops.internal.format.marker.MarkerResolver;
 import io.byteops.internal.format.marker.MarkerTarget;
-import io.byteops.internal.format.marker.MemberKind;
 import io.byteops.internal.instrumentation.DataCacheRegistry;
 import io.byteops.internal.instrumentation.JarClassLoader;
 import io.byteops.internal.instrumentation.MultiJsonParser;
@@ -127,7 +126,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
 
                     MarkerFlags classMarkers;
                     try {
-                        classMarkers = MarkerResolver.resolve(modifyClass, MemberKind.CLASS);
+                        classMarkers = MarkerResolver.resolve(modifyClass);
                     } catch (Throwable t) {
                         t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
                         continue;
@@ -161,7 +160,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
 
                         MarkerFlags fieldMarkers;
                         try {
-                            fieldMarkers = MarkerResolver.resolve(field, MemberKind.FIELD);
+                            fieldMarkers = MarkerResolver.resolve(field);
                         } catch (Throwable t) {
                             t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
                             continue;
@@ -206,7 +205,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
 
                         MarkerFlags methodMarkers;
                         try {
-                            methodMarkers = MarkerResolver.resolve(method, MemberKind.METHOD);
+                            methodMarkers = MarkerResolver.resolve(method);
                         } catch (Throwable t) {
                             t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
                             continue;

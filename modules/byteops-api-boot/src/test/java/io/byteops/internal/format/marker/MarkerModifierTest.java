@@ -1,6 +1,5 @@
 package io.byteops.internal.format.marker;
 
-import fixtures.EnumFixture;
 import fixtures.FinalFixture;
 import fixtures.MarkerTargets;
 import io.byteops.internal.exceptions.ModifyFormatException;
@@ -9,6 +8,7 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.InnerClassNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.io.ByteArrayOutputStream;
@@ -24,17 +24,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MarkerModifierTest {
+    private static final MarkerFlags MUTABLE = new MarkerFlags(0, Opcodes.ACC_FINAL);
+    private static final MarkerFlags VISIBLE = new MarkerFlags(Opcodes.ACC_PUBLIC, Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED);
 
     @Test
     void removesFinalFromExistingField() throws Exception {
-        byte[] original = readClassBytes(MarkerTargets.class);
-        assertNotEquals(0, field(original, "finalField").access & Opcodes.ACC_FINAL);
-
-        byte[] modified = modifier(MarkerTarget.ofField("finalField", "I", new MarkerFlags(0, Opcodes.ACC_FINAL))).modify(original);
-
-        FieldNode finalField = field(modified, "finalField");
-        assertEquals(0, finalField.access & Opcodes.ACC_FINAL);
-        assertNotEquals(0, finalField.access & Opcodes.ACC_PRIVATE);
+        FieldNode field = field(apply(MarkerTargets.class, MarkerTarget.ofField("finalField", "I", MUTABLE)), "finalField");
+        assertEquals(0, field.access & Opcodes.ACC_FINAL);
+        assertNotEquals(0, field.access & Opcodes.ACC_PRIVATE);
     }
 
     @Test
@@ -42,7 +39,7 @@ class MarkerModifierTest {
         byte[] original = readClassBytes(MarkerTargets.class);
         assertNotNull(field(original, "CONSTANT").value);
 
-        byte[] modified = modifier(MarkerTarget.ofField("CONSTANT", "I", new MarkerFlags(0, Opcodes.ACC_FINAL))).modify(original);
+        byte[] modified = modifier(MarkerTarget.ofField("CONSTANT", "I", MUTABLE)).modify(original);
 
         FieldNode constant = field(modified, "CONSTANT");
         assertEquals(0, constant.access & Opcodes.ACC_FINAL);
@@ -51,47 +48,73 @@ class MarkerModifierTest {
     }
 
     @Test
-    void addsAndRemovesSynchronizedOnExistingMethod() throws Exception {
-        byte[] original = readClassBytes(MarkerTargets.class);
-
-        byte[] added = modifier(MarkerTarget.ofMethod("plainMethod", "()I", new MarkerFlags(Opcodes.ACC_SYNCHRONIZED, 0))).modify(original);
-        assertNotEquals(0, method(added, "plainMethod").access & Opcodes.ACC_SYNCHRONIZED);
-
-        byte[] removed = modifier(MarkerTarget.ofMethod("synchronizedMethod", "()I", new MarkerFlags(0, Opcodes.ACC_SYNCHRONIZED))).modify(original);
-        assertEquals(0, method(removed, "synchronizedMethod").access & Opcodes.ACC_SYNCHRONIZED);
+    void makesPrivateFieldPublic() throws Exception {
+        FieldNode field = field(apply(MarkerTargets.class, MarkerTarget.ofField("privateField", "I", VISIBLE)), "privateField");
+        assertNotEquals(0, field.access & Opcodes.ACC_PUBLIC);
+        assertEquals(0, field.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED));
     }
 
     @Test
-    void removesEnumFlagFromClass() throws Exception {
-        byte[] original = readClassBytes(EnumFixture.class);
-        assertNotEquals(0, readNode(original).access & Opcodes.ACC_ENUM);
+    void appliesBothMarkersToSameField() throws Exception {
+        MarkerFlags both = new MarkerFlags(VISIBLE.add(), VISIBLE.remove() | MUTABLE.remove());
+        FieldNode field = field(apply(MarkerTargets.class, MarkerTarget.ofField("privateFinalField", "I", both)), "privateFinalField");
+        assertNotEquals(0, field.access & Opcodes.ACC_PUBLIC);
+        assertEquals(0, field.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED | Opcodes.ACC_FINAL));
+    }
 
-        byte[] modified = modifier(MarkerTarget.ofClass(new MarkerFlags(0, Opcodes.ACC_ENUM))).modify(original);
+    @Test
+    void makesPrivateMethodPublicAndRemovesFinalFromMethod() throws Exception {
+        byte[] modified = apply(MarkerTargets.class,
+                MarkerTarget.ofMethod("privateMethod", "()I", VISIBLE),
+                MarkerTarget.ofMethod("finalMethod", "()I", MUTABLE));
 
-        assertEquals(0, readNode(modified).access & Opcodes.ACC_ENUM);
+        MethodNode privateMethod = method(modified, "privateMethod");
+        assertNotEquals(0, privateMethod.access & Opcodes.ACC_PUBLIC);
+        assertEquals(0, privateMethod.access & Opcodes.ACC_PRIVATE);
+
+        MethodNode finalMethod = method(modified, "finalMethod");
+        assertEquals(0, finalMethod.access & Opcodes.ACC_FINAL);
+        assertNotEquals(0, finalMethod.access & Opcodes.ACC_PUBLIC);
     }
 
     @Test
     void removesFinalFromClass() throws Exception {
-        byte[] original = readClassBytes(FinalFixture.class);
-        assertNotEquals(0, readNode(original).access & Opcodes.ACC_FINAL);
+        ClassNode node = read(apply(FinalFixture.class, MarkerTarget.ofClass(MUTABLE)));
+        assertEquals(0, node.access & Opcodes.ACC_FINAL);
+        assertNotEquals(0, node.access & Opcodes.ACC_PUBLIC);
+    }
 
-        byte[] modified = modifier(MarkerTarget.ofClass(new MarkerFlags(0, Opcodes.ACC_FINAL))).modify(original);
+    @Test
+    void makesNestedClassPublic() throws Exception {
+        Class<?> hidden = Class.forName("fixtures.PrivateNestedFixture$Hidden");
 
-        assertEquals(0, readNode(modified).access & Opcodes.ACC_FINAL);
-        assertNotEquals(0, readNode(modified).access & Opcodes.ACC_PUBLIC);
+        ClassNode node = read(apply(hidden, MarkerTarget.ofClass(VISIBLE)));
+
+        assertNotEquals(0, node.access & Opcodes.ACC_PUBLIC);
+        assertEquals(0, node.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED));
+
+        InnerClassNode entry = innerClassEntry(node, hidden);
+        assertNotEquals(0, entry.access & Opcodes.ACC_PUBLIC);
+        assertEquals(0, entry.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED));
+    }
+
+    @Test
+    void alreadyReachedStateIsNoOp() throws Exception {
+        byte[] original = readClassBytes(MarkerTargets.class);
+        int fieldAccess = field(original, "privateField").access;
+        int methodAccess = method(original, "plainMethod").access;
+
+        byte[] modified = apply(MarkerTargets.class,
+                MarkerTarget.ofField("privateField", "I", MUTABLE),
+                MarkerTarget.ofMethod("plainMethod", "()I", VISIBLE));
+
+        assertEquals(fieldAccess, field(modified, "privateField").access);
+        assertEquals(methodAccess, method(modified, "plainMethod").access);
     }
 
     @Test
     void missingMemberIsRejected() throws Exception {
-        MarkerModifier modifier = modifier(MarkerTarget.ofField("absent", "I", new MarkerFlags(0, Opcodes.ACC_FINAL)));
-        byte[] original = readClassBytes(MarkerTargets.class);
-        assertThrows(ModifyFormatException.class, () -> modifier.modify(original));
-    }
-
-    @Test
-    void unusableAccessCombinationIsRejected() throws Exception {
-        MarkerModifier modifier = modifier(MarkerTarget.ofField("plainField", "I", new MarkerFlags(Opcodes.ACC_FINAL | Opcodes.ACC_VOLATILE, 0)));
+        MarkerModifier modifier = modifier(MarkerTarget.ofField("absent", "I", MUTABLE));
         byte[] original = readClassBytes(MarkerTargets.class);
         assertThrows(ModifyFormatException.class, () -> modifier.modify(original));
     }
@@ -103,23 +126,33 @@ class MarkerModifierTest {
         assertTrue(MarkerModifier.EMPTY.isEmpty());
     }
 
-    private static MarkerModifier modifier(MarkerTarget target) {
-        return new MarkerModifier(Arrays.asList(target));
+    private static byte[] apply(Class<?> type, MarkerTarget... targets) throws Exception {
+        return modifier(targets).modify(readClassBytes(type));
     }
 
-    private static ClassNode readNode(byte[] classBytes) {
+    private static MarkerModifier modifier(MarkerTarget... targets) {
+        return new MarkerModifier(Arrays.asList(targets));
+    }
+
+    private static ClassNode read(byte[] classBytes) {
         ClassNode node = new ClassNode();
         new ClassReader(classBytes).accept(node, ClassReader.SKIP_FRAMES);
         return node;
     }
 
+    private static InnerClassNode innerClassEntry(ClassNode node, Class<?> type) {
+        String name = type.getName().replace('.', '/');
+        for (InnerClassNode entry : node.innerClasses) if (name.equals(entry.name)) return entry;
+        throw new AssertionError("inner class entry not found: " + name);
+    }
+
     private static FieldNode field(byte[] classBytes, String name) {
-        for (FieldNode field : readNode(classBytes).fields) if (field.name.equals(name)) return field;
+        for (FieldNode field : read(classBytes).fields) if (field.name.equals(name)) return field;
         throw new AssertionError("field not found: " + name);
     }
 
     private static MethodNode method(byte[] classBytes, String name) {
-        for (MethodNode method : readNode(classBytes).methods) if (method.name.equals(name)) return method;
+        for (MethodNode method : read(classBytes).methods) if (method.name.equals(name)) return method;
         throw new AssertionError("method not found: " + name);
     }
 

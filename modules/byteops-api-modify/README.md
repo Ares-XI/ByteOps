@@ -545,47 +545,56 @@ Operations performed: 1
 
 ## Markers:
 
-Markers change access flags of the target class and of its members. They are ordinary runtime annotations from two packages:
+Markers relax the access of the target class and of its members. They are ordinary runtime annotations in `io.byteops.modify`:
 
-- [`io.byteops.modify.markers.add`](src/main/java/io/byteops/modify/markers/add) — add a flag: `@Final`, `@Synchronized`, `@Synthetic`, `@Transient`, `@Volatile`
-- [`io.byteops.modify.markers.remove`](src/main/java/io/byteops/modify/markers/remove) — remove a flag: `@NonFinal`, `@NonSynchronized`, `@NonSynthetic`, `@NonTransient`, `@NonVolatile`, `@NonEnum`
+| Annotation | Effect |
+|---|---|
+| [`@Mutable`](src/main/java/io/byteops/modify/Mutable.java) | removes `final` (`ACC_FINAL`) |
+| [`@Visible`](src/main/java/io/byteops/modify/Visible.java) | makes the element `public`: adds `ACC_PUBLIC`, clears `ACC_PRIVATE` / `ACC_PROTECTED` |
 
 **Where a marker can be placed:**
 
 | Place | Effect |
 |---|---|
-| modify class itself | access flags of the target **class** (`@NonFinal` relaxes a final target, `@NonEnum` removes `ACC_ENUM`) |
-| `@Extend` field | flags of the field that is added to the target |
-| `@Extend` method | flags of the method that is added to the target (`@Synchronized` is applied as `ACC_SYNCHRONIZED`, the monitor is taken by the JVM) |
-| `@Provide` field | flags of the existing target field, found by name |
-| `@Provide` method | flags of the existing target method, found by name and descriptor |
+| modify class itself | access of the target **class** |
+| `@Extend` field / method | access of the member that is added to the target |
+| `@Provide` field | access of the existing target field, found by name |
+| `@Provide` method | access of the existing target method, found by name and descriptor |
 
 **Rules:**
 
-- `markers.add.X` sets a flag, `markers.remove.NonX` clears it. The annotation name is mapped to the `Opcodes.ACC_*` constant, so new annotations in these packages work without library changes.
-- Reaching an already reached state is not an error: `@Final` on an already final field is a no-op, `@NonFinal` on an already non-final one too.
-- Combining `add` and `remove` of the same flag on one member is an error: `@Final` together with `@NonFinal` fails with `ModifyFormatException`.
+- Markers only relax access, so a marker on an element that already is in the requested state is a no-op.
+- For `@Provide` the target is compared with the source **after** the marker is applied, so the declaration repeats the state the target will have: `@Provide @Visible public int value` matches a `private int value` target, `@Provide @Mutable private int value` matches a `private final int value` target.
 - Markers on `@Inject` methods and on members without `@Provide`/`@Extend` are rejected.
-- Combinations the JVM cannot load are rejected: `final` + `volatile` field, `final` + `abstract` class or method.
 - Removing `final` from a `static` field drops its `ConstantValue`.
 - Marker annotations are never copied into the target class.
 - A marker that cannot be applied fails its whole modify class: all changes of the class are rolled back (see [@Modify](#modify) atomicity).
 
-**Example:** the target has `private final int hits` and a `synchronized` method, the modify class relaxes both:
+**Examples:**
 
 ```java
-@Modify(Counter.class)
-public abstract class CounterMod {
-    @Provide @NonFinal private int hits;
+// target: private static final Material[] $VALUES, private final void extractMethodInstructions()
 
-    @Provide @NonSynchronized
-    public int increment() {
-        return 0;
-    }
-}
+@Provide @Visible public static final Material[] $VALUES;    // $VALUES becomes public
+@Provide @Visible public void extractMethodInstructions();  // method becomes public
+@Provide @Mutable public static Material[] $VALUES;         // $VALUES loses final
+@Provide @Mutable private void extractMethodInstructions(); // method loses final
+
+@Visible
+@Modify(Test1.class)
+public abstract class Test1Modify {
+}                                                           // Test1 becomes public
+
+@Mutable
+@Modify(Test1.class)
+public abstract class Test1Modify {
+}                                                           // Test1 loses final
 ```
 
-`@NonEnum` removes only the `ACC_ENUM` flag: the superclass `java.lang.Enum` and the generated `values()`/`valueOf()` stay in place.
+**Notes:**
+
+- `@Visible` on a nested class also applies to the `InnerClasses` entry of that class: the JVM takes the access flags of a nested class from there, so without it the class stays non-public at runtime. The entry in the outer class is not touched.
+- Source-level visibility does not change: the compiler still resolves the target the same way, only the runtime access flags differ.
 
 [**Back to info**](#info)
 

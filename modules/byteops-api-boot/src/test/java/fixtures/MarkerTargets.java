@@ -1,20 +1,27 @@
 package fixtures;
 
 /**
- * Target for marker tests: final and non-final fields, a synchronized and a plain method.
+ * Target for marker tests: final, private and plain members.
  */
 public class MarkerTargets {
     private static final int CONSTANT = 42;
 
     private final int finalField = 0;
 
-    private int plainField;
+    private int privateField;
 
-    public synchronized int synchronizedMethod() {
+    private final int privateFinalField = 0;
+
+    public int plainMethod() {
+        return privateField + CONSTANT;
+    }
+
+    public final int finalMethod() {
         return finalField;
     }
 
-    public int plainMethod() {
-        return plainField + CONSTANT;
+    private int privateMethod() {
+        return privateField + privateFinalField;
     }
 }
+
