@@ -59,11 +59,7 @@ public abstract class FormatModifyTransformer {
         try {
             loader.loadClass(binaryName);
             return;
-        } catch (ClassNotFoundException ignored) {
-            // The dependency must be defined by this loader.
-        } catch (LinkageError ignored) {
-            // A concurrent definition already won; continue with the recursive analysis.
-        }
+        } catch (ClassNotFoundException | LinkageError ignored) {}
 
         byte[] bytes = JarClassLoader.getInstance().getClassBytes(binaryName);
         if (bytes == null) return;

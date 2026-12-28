@@ -75,11 +75,6 @@ final class ShadowModifyTransformer extends FormatModifyTransformer implements C
             if (modifyClass == null || modifyClass.getTargetClass() == null) continue;
             if (!modifyClass.getTargetClass().getName().replace('.', '/').equals(className)) continue;
 
-            // A ModifyClass is applied atomically. Its modifiers add @Extend members that its own
-            // injectors reference by name, so a partially applied bundle keeps the class loadable
-            // while the injections point at members that do not exist (NoSuchFieldError /
-            // NoSuchMethodError at link time). Any failure therefore restores the bytes and the
-            // injector list from before this bundle, and keeps the bundles applied successfully.
             byte[] bundleBytes = bytecode;
             int bundleInjectors = injectors.size();
             try {
@@ -96,7 +91,7 @@ final class ShadowModifyTransformer extends FormatModifyTransformer implements C
 
                 byte[] candidate = bytecode;
                 MarkerModifier markers = modifyClass.getMarkers();
-                if (markers != null && !markers.isEmpty()) candidate = markers.modify(candidate);
+                if (!markers.isEmpty()) candidate = markers.modify(candidate);
                 for (ExtendField extendField : modifyClass.getExtendFields()) candidate = extendField.modify(candidate);
                 for (ExtendMethod extendMethod : modifyClass.getExtendMethods()) candidate = extendMethod.modify(candidate);
                 for (ExtendConstructor extendConstructor : modifyClass.getExtendConstructors()) candidate = extendConstructor.modify(candidate);
@@ -107,8 +102,7 @@ final class ShadowModifyTransformer extends FormatModifyTransformer implements C
             } catch (Throwable t) {
                 bytecode = bundleBytes;
                 injectors.subList(bundleInjectors, injectors.size()).clear();
-                log("failed to apply modification " + modifyClass.getModifyClass().getName() + " to " + className
-                        + ", all changes of this modification were rolled back", t);
+                log("failed to apply modification " + modifyClass.getModifyClass().getName() + " to " + className + ", all changes of this modification were rolled back", t);
             }
         }
 

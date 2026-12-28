@@ -4,7 +4,6 @@ import io.byteops.internal.InternalBootManager;
 import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.instrumentation.FormatModifyTransformer;
 import io.byteops.internal.util.ClassLoaderExtend;
-import io.byteops.internal.util.NativeChecksums;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.io.File;
@@ -54,9 +53,7 @@ public abstract class ShadowUtils {
         if(hook != null) {
             try {
                 Runtime.getRuntime().removeShutdownHook(hook);
-            } catch (IllegalStateException | SecurityException ignored) {
-                // JVM is already shutting down or hooks are not removable.
-            }
+            } catch (IllegalStateException | SecurityException ignored) {}
             shutdownHook = null;
         }
 
@@ -140,7 +137,7 @@ public abstract class ShadowUtils {
             throw new ModifyInternalException(e);
         }
 
-        String checksumProblem = NativeChecksums.check(loader, resourcePath, libraryBytes);
+        String checksumProblem = ClassLoaderExtend.check(loader, resourcePath, libraryBytes);
         if (checksumProblem != null) {
             printStream().println("[WARN]: native library is not loaded: " + checksumProblem);
             return;
@@ -159,9 +156,7 @@ public abstract class ShadowUtils {
         } catch (Throwable t) {
             try {
                 Files.deleteIfExists(file.toPath());
-            } catch (IOException ignored) {
-                // Best effort: the original load failure is what the caller has to see.
-            }
+            } catch (IOException ignored) {}
             throw t;
         }
         file.deleteOnExit();

@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@code native/checksums.properties} must match the bundled binaries: a rebuilt library without a
- * manifest update is reported by {@link NativeChecksums#check} and the caller skips the load.
+ * manifest update is reported by {@link ClassLoaderExtend#check} and the caller skips the load.
  */
 class NativeChecksumsTest {
     private static final ClassLoader LOADER = NativeChecksumsTest.class.getClassLoader();
@@ -28,15 +28,15 @@ class NativeChecksumsTest {
     @Test
     void computesKnownSha256() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-                NativeChecksums.sha256("abc".getBytes(StandardCharsets.UTF_8)));
+                ClassLoaderExtend.sha256("abc".getBytes(StandardCharsets.UTF_8)));
     }
 
     @Test
     void manifestMatchesEveryBundledLibrary() throws Exception {
         for (String path : bundledLibraries()) {
             byte[] bytes = read(path);
-            assertEquals(NativeChecksums.sha256(bytes), manifestDigest(path), "checksums.properties is stale for " + path);
-            assertNull(NativeChecksums.check(LOADER, path, bytes), "checksum check must pass for " + path);
+            assertEquals(ClassLoaderExtend.sha256(bytes), manifestDigest(path), "checksums.properties is stale for " + path);
+            assertNull(ClassLoaderExtend.check(LOADER, path, bytes), "checksum check must pass for " + path);
         }
     }
 
@@ -53,7 +53,7 @@ class NativeChecksumsTest {
         byte[] tampered = read(path);
         tampered[tampered.length - 1] ^= 0x01;
 
-        String problem = NativeChecksums.check(LOADER, path, tampered);
+        String problem = ClassLoaderExtend.check(LOADER, path, tampered);
 
         assertNotNull(problem);
         assertTrue(problem.contains("checksum mismatch"), problem);
@@ -61,7 +61,7 @@ class NativeChecksumsTest {
 
     @Test
     void checkReportsMissingEntry() {
-        String problem = NativeChecksums.check(LOADER, "native/class-loader-library-arm64.so", new byte[1]);
+        String problem = ClassLoaderExtend.check(LOADER, "native/class-loader-library-arm64.so", new byte[1]);
 
         assertNotNull(problem);
         assertTrue(problem.contains("checksum is missing"), problem);
@@ -72,7 +72,7 @@ class NativeChecksumsTest {
         ClassLoader withoutResources = new ClassLoader(null) {
         };
 
-        String problem = NativeChecksums.check(withoutResources, "native/class-loader-library-x64.dll", new byte[1]);
+        String problem = ClassLoaderExtend.check(withoutResources, "native/class-loader-library-x64.dll", new byte[1]);
 
         assertNotNull(problem);
         assertTrue(problem.contains("manifest not found"), problem);
@@ -94,8 +94,8 @@ class NativeChecksumsTest {
 
     private static Properties manifest() throws IOException {
         Properties properties = new Properties();
-        try (InputStream input = LOADER.getResourceAsStream(NativeChecksums.MANIFEST)) {
-            assertNotNull(input, NativeChecksums.MANIFEST);
+        try (InputStream input = LOADER.getResourceAsStream(ClassLoaderExtend.MANIFEST)) {
+            assertNotNull(input, ClassLoaderExtend.MANIFEST);
             properties.load(input);
         }
         return properties;

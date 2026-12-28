@@ -64,8 +64,8 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
 
         for(ModifyConfigFormat format: parsed) {
             if (format == null) continue;
-            List<String> classpath = format.classpath == null ? Collections.<String>emptyList() : format.classpath;
-            List<String> modify = format.modify == null ? Collections.<String>emptyList() : format.modify;
+            List<String> classpath = format.classpath == null ? Collections.emptyList() : format.classpath;
+            List<String> modify = format.modify == null ? Collections.emptyList() : format.modify;
 
             for (String path: classpath) {
                 if (path == null) continue;
@@ -105,9 +105,6 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
                         targetClass = modifyClass.getAnnotation(Modify.class).value();
                         if (targetClass == null) throw new ModifyFormatException("@Modify target is null");
                         JarClassLoader.getInstance().loadClass(targetClass.getName());
-                    } catch (ClassNotFoundException e) {
-                        e.printStackTrace(InternalBootManager.getInstance().getPrintStream());
-                        continue;
                     } catch (Throwable t) {
                         t.printStackTrace(InternalBootManager.getInstance().getPrintStream());
                         continue;
@@ -491,16 +488,12 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
         try {
             targetClass.getDeclaredMethod(source.getName(), source.getParameterTypes());
             throw new ModifyFormatException("@Extend method already exists in target: " + source.getName());
-        } catch (NoSuchMethodException expected) {
-            // The target method must not already exist.
-        }
+        } catch (NoSuchMethodException ignored) {}
         if (Modifier.isPublic(source.getModifiers())) {
             try {
                 targetClass.getMethod(source.getName(), source.getParameterTypes());
                 throw new ModifyFormatException("@Extend public method already exists in target: " + source.getName());
-            } catch (NoSuchMethodException expected) {
-                // Expected for a new public method.
-            }
+            } catch (NoSuchMethodException ignored) {}
         }
     }
 
@@ -509,16 +502,12 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
         try {
             targetClass.getDeclaredField(source.getName());
             throw new ModifyFormatException("@Extend field already exists in target: " + targetClass.getName() + "." + source.getName());
-        } catch (NoSuchFieldException expected) {
-            // The target field must not already exist.
-        }
+        } catch (NoSuchFieldException ignored) {}
         if (Modifier.isPublic(source.getModifiers())) {
             try {
                 targetClass.getField(source.getName());
                 throw new ModifyFormatException("@Extend public field already exists in target: " + targetClass.getName() + "." + source.getName());
-            } catch (NoSuchFieldException expected) {
-                // Expected for a new public field.
-            }
+            } catch (NoSuchFieldException ignored) {}
         }
     }
 
@@ -538,9 +527,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
         try {
             targetClass.getDeclaredConstructor(source.getParameterTypes());
             throw new ModifyFormatException("constructor already exists in target: " + targetClass.getName() + ".<init>" + descriptor);
-        } catch (NoSuchMethodException expected) {
-            // The target constructor must not already exist.
-        }
+        } catch (NoSuchMethodException ignored) {}
     }
 
     static void validateMarkerConstructor(java.lang.reflect.Constructor<?> source, Class<?> targetClass) {
@@ -551,5 +538,4 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
             throw new ModifyFormatException("marker constructor not found in target: " + targetClass.getName() + ".<init>" + DescriptorFormat.getConstructorDescriptor(source));
         }
     }
-
 }

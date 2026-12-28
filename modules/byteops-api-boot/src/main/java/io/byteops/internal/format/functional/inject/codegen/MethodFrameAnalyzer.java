@@ -24,7 +24,7 @@ public final class MethodFrameAnalyzer {
     }
 
     public static MethodFrameAnalyzer analyze(String owner, MethodNode method) throws AnalyzerException {
-        Analyzer<BasicValue> analyzer = new Analyzer<BasicValue>(new BasicInterpreter());
+        Analyzer<BasicValue> analyzer = new Analyzer<>(new BasicInterpreter());
         Frame<BasicValue>[] frames = analyzer.analyze(owner, method);
         return new MethodFrameAnalyzer(method, frames);
     }

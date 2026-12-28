@@ -134,7 +134,7 @@ final class ExtendMethodProcessor {
                 if (!template.name.equals("<init>")) throw new ModifyFormatException("@Constructor must be applied to a constructor: " + describeSource());
                 String sourceSuperName = sourceNode.superName;
                 String targetSuperName = targetNode.superName;
-                if (sourceSuperName == null ? targetSuperName != null : !sourceSuperName.equals(targetSuperName)) throw new ModifyFormatException("@Constructor requires the modify class superclass (" + sourceSuperName + ") to match the target superclass (" + targetSuperName + ")");
+                if (!Objects.equals(sourceSuperName, targetSuperName)) throw new ModifyFormatException("@Constructor requires the modify class superclass (" + sourceSuperName + ") to match the target superclass (" + targetSuperName + ")");
             } else {
                 if (template.name.equals("<init>") || template.name.equals("<clinit>")) throw new ModifyFormatException("@Extend cannot be applied to constructors");
                 if ((targetNode.access & Opcodes.ACC_INTERFACE) != 0 && (template.access & Opcodes.ACC_STATIC) == 0) throw new ModifyFormatException("instance @Extend method cannot be added to an interface: " + describeSource());
