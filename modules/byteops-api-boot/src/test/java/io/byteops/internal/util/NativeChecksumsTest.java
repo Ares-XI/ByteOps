@@ -78,6 +78,78 @@ class NativeChecksumsTest {
         assertTrue(problem.contains("manifest not found"), problem);
     }
 
+    @Test
+    void bundledLibrariesAreValidNativeImages() throws Exception {
+        for (String path : bundledLibraries()) {
+            byte[] bytes = read(path);
+            assertNull(nativeImageProblem(bytes), path + " is not a valid native image");
+            assertEquals(path.contains("-x64.") ? 0x8664 : 0x014C, peMachine(bytes), path + " has a wrong machine type");
+        }
+    }
+
+    @Test
+    void textReencodedLibraryIsRejected() throws Exception {
+        byte[] mangled = textReencoded(read("native/class-loader-library-x64.dll"));
+
+        assertNotNull(nativeImageProblem(mangled));
+        assertTrue(nativeImageProblem(mangled).contains("PE header"), nativeImageProblem(mangled));
+    }
+
+    /** Ресурсы, прочитанные и записанные как текст UTF-8: каждый байт >= 0x80 превращается в U+FFFD. */
+    private static byte[] textReencoded(byte[] bytes) {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        for (byte b : bytes) {
+            if ((b & 0xFF) >= 0x80) {
+                output.write(0xEF);
+                output.write(0xBF);
+                output.write(0xBD);
+            } else {
+                output.write(b);
+            }
+        }
+        return output.toByteArray();
+    }
+
+    /**
+     * Формат образа: PE (Windows), ELF (Linux) или Mach-O (macOS). Хеш ловит подмену файла, но не порчу:
+     * перегенерированный по испорченным байтам манифест проходит проверку SHA-256, а {@code System.load}
+     * падает с {@code Can't load this .dll (machine code=...)} — поэтому заголовок проверяется отдельно.
+     */
+    private static String nativeImageProblem(byte[] bytes) {
+        if (bytes.length < 0x40) return "native image is too small: " + bytes.length + " bytes";
+        if (bytes[0] == 'M' && bytes[1] == 'Z') return peProblem(bytes);
+        if (bytes[0] == 0x7F && bytes[1] == 'E' && bytes[2] == 'L' && bytes[3] == 'F') {
+            int elfClass = bytes[4] & 0xFF;
+            return elfClass == 1 || elfClass == 2 ? null : "unknown ELF class " + elfClass;
+        }
+        int magic = littleEndianInt(bytes, 0);
+        if (magic == 0xFEEDFACE || magic == 0xFEEDFACF || magic == 0xCEFAEDFE || magic == 0xCFFAEDFE || magic == 0xCAFEBABE) return null;
+        return "unknown native image magic";
+    }
+
+    private static String peProblem(byte[] bytes) {
+        int peOffset = littleEndianInt(bytes, 0x3C);
+        if (peOffset < 0x40 || peOffset + 6 > bytes.length) return "broken PE header (e_lfanew=" + peOffset + ")";
+        if (bytes[peOffset] != 'P' || bytes[peOffset + 1] != 'E' || bytes[peOffset + 2] != 0 || bytes[peOffset + 3] != 0) {
+            return "missing PE signature";
+        }
+        int machine = littleEndianShort(bytes, peOffset + 4);
+        if (machine != 0x8664 && machine != 0x014C) return "unknown PE machine 0x" + Integer.toHexString(machine);
+        return null;
+    }
+
+    private static int peMachine(byte[] bytes) {
+        return littleEndianShort(bytes, littleEndianInt(bytes, 0x3C) + 4);
+    }
+
+    private static int littleEndianInt(byte[] bytes, int offset) {
+        return (bytes[offset] & 0xFF) | (bytes[offset + 1] & 0xFF) << 8 | (bytes[offset + 2] & 0xFF) << 16 | (bytes[offset + 3] & 0xFF) << 24;
+    }
+
+    private static int littleEndianShort(byte[] bytes, int offset) {
+        return (bytes[offset] & 0xFF) | (bytes[offset + 1] & 0xFF) << 8;
+    }
+
     private static List<String> bundledLibraries() {
         List<String> paths = new ArrayList<>();
         for (String arch : Arrays.asList("x86", "x64")) {

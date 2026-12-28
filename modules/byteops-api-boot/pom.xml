@@ -134,29 +134,17 @@
                 <configuration>
                     <encoding>UTF-8</encoding>
                 </configuration>
-                <executions>
-                    <execution>
-                        <id>default-resources</id>
-                        <phase>process-resources</phase>
-                        <goals>
-                            <goal>resources</goal>
-                        </goals>
-                        <configuration>
-                            <encoding>UTF-8</encoding>
-                            <nonFilteredFileExtensions>
-                                <nonFilteredFileExtension>dll</nonFilteredFileExtension>
-                                <nonFilteredFileExtension>so</nonFilteredFileExtension>
-                                <nonFilteredFileExtension>dylib</nonFilteredFileExtension>
-                            </nonFilteredFileExtensions>
-                        </configuration>
-                    </execution>
-                </executions>
             </plugin>
         </plugins>
         <resources>
             <resource>
                 <directory>src/main/resources</directory>
-                <filtering>true</filtering>
+                <!-- Ресурсы boot-модуля (native/*.dll, *.so, *.dylib, *.cpp, checksums.properties) не содержат
+                     плейсхолдеров, поэтому фильтрация выключена: фильтрация читает файл как текст UTF-8 и
+                     портит бинарники (каждый байт >= 0x80 превращается в U+FFFD, PE-заголовок разрушается).
+                     nonFilteredFileExtensions не помогает, если ресурсы копирует инструмент, который смотрит
+                     только на filtering=true (например, сборка из IDE). -->
+                <filtering>false</filtering>
             </resource>
         </resources>
     </build>
