@@ -40,3 +40,6 @@ build/
 
 ### Mac OS ###
 .DS_Store
+/modules/GammaX/dependency-reduced-pom.xml
+/modules/GammaX-test-modify/dependency-reduced-pom.xml
+/modules/GammaX-test-boot/dependency-reduced-pom.xml

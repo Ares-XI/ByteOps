@@ -9,6 +9,8 @@
     <modules>
         <module>modules/byteops-api-boot</module>
         <module>modules/byteops-api-modify</module>
+        <module>modules/GammaX-test-boot</module>
+        <module>modules/GammaX-test-modify</module>
     </modules>
 
     <properties>
