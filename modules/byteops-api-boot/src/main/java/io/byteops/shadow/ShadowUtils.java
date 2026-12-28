@@ -13,6 +13,7 @@ import java.io.PrintStream;
 import java.lang.instrument.ClassFileTransformer;
 import java.net.URL;
 import java.nio.file.Files;
+import java.util.Locale;
 
 @ApiStatus.Internal
 public abstract class ShadowUtils {
@@ -116,11 +117,14 @@ public abstract class ShadowUtils {
 
     private void registerNatives() {
         String osName = System.mapLibraryName("class-loader-library");
-        String dataModel = System.getProperty("sun.arch.data.model");
-        String osBit = "32".equals(dataModel) ? "x86" : "x64";
+        String arch = nativeArch();
+        if (arch == null) {
+            printStream().println("[WARN]: native library is not loaded: unsupported architecture " + System.getProperty("os.arch"));
+            return;
+        }
         String osExt = osName.substring(osName.lastIndexOf("."));
 
-        String resourcePath = "native/class-loader-library-" + osBit + osExt;
+        String resourcePath = "native/class-loader-library-" + arch + osExt;
         ClassLoader loader = ClassLoaderExtend.class.getClassLoader();
         URL url = loader == null ? ClassLoader.getSystemResource(resourcePath) : loader.getResource(resourcePath);
 
@@ -157,8 +161,28 @@ public abstract class ShadowUtils {
             try {
                 Files.deleteIfExists(file.toPath());
             } catch (IOException ignored) {}
-            throw t;
+            printStream().println("[WARN]: native library is not loaded: " + resourcePath + " failed to load: " + t);
+            return;
         }
         file.deleteOnExit();
+    }
+
+    /**
+     * Bundled binaries exist only for x86/x64: on arm64 (Apple Silicon, Linux ARM) {@code sun.arch.data.model}
+     * is still 64 and the x64 library would be picked and fail inside {@code System.load}, so unsupported
+     * architectures are rejected before the load. Returns {@code null} when {@code osArch} is not x86/x64.
+     */
+    static String nativeArch(String osArch, String dataModel) {
+        if (osArch == null) return null;
+        String arch = osArch.toLowerCase(Locale.ROOT);
+        boolean x86 = arch.equals("amd64") || arch.equals("x86_64") || arch.equals("x64")
+                || arch.equals("x86") || arch.equals("i386") || arch.equals("i486")
+                || arch.equals("i586") || arch.equals("i686");
+        if (!x86) return null;
+        return "32".equals(dataModel) ? "x86" : "x64";
+    }
+
+    private static String nativeArch() {
+        return nativeArch(System.getProperty("os.arch"), System.getProperty("sun.arch.data.model"));
     }
 }
