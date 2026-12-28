@@ -96,12 +96,14 @@ class MarkersIntegrationTest {
         MarkerModifier markers = new MarkerModifier(Arrays.asList(
                 MarkerTarget.ofField("finalField", "I", MUTABLE),
                 MarkerTarget.ofField("privateField", "I", VISIBLE),
+                MarkerTarget.ofField("protectedField", "I", VISIBLE),
                 MarkerTarget.ofMethod("privateMethod", "()I", VISIBLE)
         ));
         ModifyClass bundle = new ModifyClass(ProvideMarkerMixin.class, MarkerTargets.class,
                 new ProvideField[]{
                         new ProvideField(field(ProvideMarkerMixin.class, "finalField"), MUTABLE),
-                        new ProvideField(field(ProvideMarkerMixin.class, "privateField"), VISIBLE)
+                        new ProvideField(field(ProvideMarkerMixin.class, "privateField"), VISIBLE),
+                        new ProvideField(field(ProvideMarkerMixin.class, "protectedField"), VISIBLE)
                 },
                 new ExtendField[0],
                 new ProvideMethod[]{new ProvideMethod(method(ProvideMarkerMixin.class, "privateMethod"), VISIBLE)},
@@ -114,12 +116,15 @@ class MarkersIntegrationTest {
         assertEquals(0, field(transformed, "finalField").access & Opcodes.ACC_FINAL);
         assertNotEquals(0, field(transformed, "privateField").access & Opcodes.ACC_PUBLIC);
         assertEquals(0, field(transformed, "privateField").access & Opcodes.ACC_PRIVATE);
+        assertNotEquals(0, field(transformed, "protectedField").access & Opcodes.ACC_PUBLIC);
+        assertEquals(0, field(transformed, "protectedField").access & Opcodes.ACC_PROTECTED);
         assertNotEquals(0, method(transformed, "privateMethod").access & Opcodes.ACC_PUBLIC);
         assertEquals(0, method(transformed, "privateMethod").access & Opcodes.ACC_PRIVATE);
 
         Class<?> target = load(MarkerTargets.class, transformed);
         assertFalse(Modifier.isFinal(target.getDeclaredField("finalField").getModifiers()));
         assertTrue(Modifier.isPublic(target.getDeclaredField("privateField").getModifiers()));
+        assertTrue(Modifier.isPublic(target.getDeclaredField("protectedField").getModifiers()));
         assertTrue(Modifier.isPublic(target.getDeclaredMethod("privateMethod").getModifiers()));
         assertEquals(42, target.getMethod("plainMethod").invoke(target.getDeclaredConstructor().newInstance()));
     }
@@ -314,12 +319,14 @@ class MarkersIntegrationTest {
 
     @Modify(MarkerTargets.class)
     public abstract static class ProvideMarkerMixin {
-        @Provide @Mutable private int finalField;
+        @Provide @Mutable private final int finalField = 0;
 
-        @Provide @Visible public int privateField;
+        @Provide @Visible private int privateField;
+
+        @Provide @Visible protected int protectedField;
 
         @Provide @Visible
-        public int privateMethod() {
+        private int privateMethod() {
             return 0;
         }
     }

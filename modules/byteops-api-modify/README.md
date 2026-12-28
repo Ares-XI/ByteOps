@@ -149,9 +149,10 @@ public abstract class CalculatorMod {
 ## Provide:
 
 [`@Provide`](src/main/java/io/byteops/modify/Provide.java) allows you to get a field/method from the target class for work with that field/method.
-Field modifiers in target class must equal modifiers in [`@Modify`](#modify) class with `@Provide`. Method signatures, and modifiers in target class should also equal in [`@Modify`](#modify) class with `@Provide`.
+Field modifiers in target class must equal modifiers in [`@Modify`](#modify) class with `@Provide`. Method signatures, and modifiers in target class should also equal in [`@Modify`](#modify) class with `@Provide`. The declaration repeats the target member as it is written, before markers: `@Visible` / `@Mutable` widen the target later, while the class is transformed.
+A `@Provide` method declared without a body in an abstract modify class is compiled as `abstract`; that `abstract` flag is not compared, because `@Provide` only maps the member reference and never copies the body into the target.
 
-> **Note.** If the target member is not found, or its type/modifiers do not match after the markers are applied, `ModifyFormatException` is printed while parsing and this `@Provide` member is skipped; the rest of the `@Modify` class is still applied.
+> **Note.** If the target member is not found, or its type/modifiers do not match, `ModifyFormatException` is printed while parsing and this `@Provide` member is skipped; the rest of the `@Modify` class is still applied.
 
 **Example class which will be modified:**
 
@@ -614,7 +615,7 @@ Markers relax the access of the target class and of its members. They are ordina
 **Rules:**
 
 - Markers only relax access, so a marker on an element that already is in the requested state is a no-op.
-- For `@Provide` the target is compared with the source **after** the marker is applied, so the declaration repeats the state the target will have: `@Provide @Visible public int value` matches a `private int value` target, `@Provide @Mutable private int value` matches a `private final int value` target.
+- For `@Provide` the target is compared with the source **before** the marker is applied, so the declaration repeats the current state of the target and the marker widens it afterwards: `@Provide @Visible private int value` matches a `private int value` target and then makes it `public`, `@Provide @Mutable private final int value` matches a `private final int value` target and then removes `final`.
 - Markers on `@Inject` methods and on members without `@Provide`/`@Extend` are rejected.
 - `@Visible` on a constructor of the modify class makes the target constructor with the same parameter list `public`. If the target has no such constructor, `ModifyFormatException` is printed while parsing and the marker is skipped, like a missing `@Provide` member. `@Mutable` cannot be applied to a constructor.
 - Removing `final` from a `static` field drops its `ConstantValue`.
@@ -626,10 +627,10 @@ Markers relax the access of the target class and of its members. They are ordina
 ```java
 // target: private static final Material[] $VALUES, private final void extractMethodInstructions()
 
-@Provide @Visible public static final Material[] $VALUES;    // $VALUES becomes public
-@Provide @Visible public void extractMethodInstructions();  // method becomes public
-@Provide @Mutable public static Material[] $VALUES;         // $VALUES loses final
-@Provide @Mutable private void extractMethodInstructions(); // method loses final
+@Provide @Visible private static final Material[] $VALUES;             // $VALUES becomes public
+@Provide @Visible private final void extractMethodInstructions() {}    // method becomes public
+@Provide @Mutable private static final Material[] $VALUES;             // $VALUES loses final
+@Provide @Mutable private final void extractMethodInstructions() {}    // method loses final
 
 @Visible
 @Modify(Test1.class)

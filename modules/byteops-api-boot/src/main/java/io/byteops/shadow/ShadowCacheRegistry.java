@@ -174,7 +174,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
 
                         if(field.isAnnotationPresent(Provide.class)) {
                             try {
-                                validateProvideField(field, targetClass, fieldMarkers);
+                                validateProvideField(field, targetClass);
                                 provideFields.add(new ProvideField(field, fieldMarkers));
                                 if (!fieldMarkers.isEmpty()) markerTargets.add(MarkerTarget.ofField(field.getName(), DescriptorFormat.getDescriptor(field.getType()), fieldMarkers));
                             } catch (Throwable t) {
@@ -224,7 +224,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
 
                         if(method.isAnnotationPresent(Provide.class)) {
                             try {
-                                validateProvideMethod(method, targetClass, methodMarkers);
+                                validateProvideMethod(method, targetClass);
                                 provideMethods.add(new ProvideMethod(method, methodMarkers));
                                 if (!methodMarkers.isEmpty()) markerTargets.add(MarkerTarget.ofMethod(method.getName(), DescriptorFormat.getMethodDescriptor(method), methodMarkers));
                             } catch (Throwable t) {
@@ -442,7 +442,7 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
         }
     }
 
-    static void validateProvideField(Field source, Class<?> targetClass, MarkerFlags markers) {
+    static void validateProvideField(Field source, Class<?> targetClass) {
         if (source == null || targetClass == null) throw new ModifyFormatException("invalid @Provide field");
         Field target;
         try {
@@ -456,11 +456,10 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
         }
         if (!target.getType().equals(source.getType())) throw new ModifyFormatException("@Provide field type mismatch: " + source.getName());
         int mask = Modifier.PUBLIC | Modifier.PRIVATE | Modifier.PROTECTED | Modifier.STATIC | Modifier.FINAL | Modifier.VOLATILE | Modifier.TRANSIENT;
-        int targetModifiers = flagsOrEmpty(markers).apply(target.getModifiers());
-        if ((targetModifiers & mask) != (source.getModifiers() & mask)) throw new ModifyFormatException("@Provide field modifiers mismatch: " + source.getName());
+        compareProvideModifiers("@Provide field", source.getName(), source.getModifiers() & mask, target.getModifiers() & mask);
     }
 
-    static void validateProvideMethod(Method source, Class<?> targetClass, MarkerFlags markers) {
+    static void validateProvideMethod(Method source, Class<?> targetClass) {
         if (source == null || targetClass == null) throw new ModifyFormatException("invalid @Provide method");
         Method target;
         try {
@@ -473,13 +472,22 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
             }
         }
         if (!target.getReturnType().equals(source.getReturnType())) throw new ModifyFormatException("@Provide method return type mismatch: " + source.getName());
-        int mask = Modifier.PUBLIC | Modifier.PRIVATE | Modifier.PROTECTED | Modifier.STATIC | Modifier.FINAL | Modifier.ABSTRACT | Modifier.NATIVE | Modifier.SYNCHRONIZED;
-        int targetModifiers = flagsOrEmpty(markers).apply(target.getModifiers());
-        if ((targetModifiers & mask) != (source.getModifiers() & mask)) throw new ModifyFormatException("@Provide method modifiers mismatch: " + source.getName());
+        int mask = Modifier.PUBLIC | Modifier.PRIVATE | Modifier.PROTECTED | Modifier.STATIC | Modifier.FINAL | Modifier.NATIVE | Modifier.SYNCHRONIZED;
+        compareProvideModifiers("@Provide method", source.getName(), source.getModifiers() & mask, target.getModifiers() & mask);
     }
 
-    private static MarkerFlags flagsOrEmpty(MarkerFlags markers) {
-        return markers == null ? MarkerFlags.EMPTY : markers;
+    /**
+     * The {@code @Provide} declaration repeats the target member as it is declared: markers
+     * ({@code @Visible}, {@code @Mutable}) relax the target afterwards, while the transform runs, so they never
+     * take part in this check. {@code ACC_ABSTRACT} is not compared either: the compiler marks a body-less
+     * declaration of an abstract modify class as abstract, but {@code @Provide} only maps the member reference
+     * and never copies the body into the target.
+     */
+    private static void compareProvideModifiers(String kind, String name, int sourceModifiers, int targetModifiers) {
+        if (sourceModifiers == targetModifiers) return;
+        throw new ModifyFormatException(kind + " modifiers mismatch: " + name
+                + " (declared " + Modifier.toString(sourceModifiers)
+                + ", target " + Modifier.toString(targetModifiers) + ")");
     }
 
     private static void validateExtendMethod(Method source, Class<?> targetClass) {

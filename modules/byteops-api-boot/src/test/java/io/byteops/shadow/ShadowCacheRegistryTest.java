@@ -6,47 +6,64 @@ import fixtures.ConstructorTarget;
 import fixtures.FieldInheritanceTarget;
 import fixtures.MarkerTargets;
 import io.byteops.internal.exceptions.ModifyFormatException;
-import io.byteops.internal.format.marker.MarkerFlags;
 import io.byteops.modify.Constructor;
 import io.byteops.modify.Modify;
 import io.byteops.modify.Visible;
 import org.junit.jupiter.api.Test;
-import org.objectweb.asm.Opcodes;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@code @Provide} requires the source and the target member to declare the same modifiers, so the
- * target modifiers are compared after the marker overlay is applied. The constructor and {@code @Extend}
- * field rules are checked against the target class the same way they are checked while parsing.
+ * {@code @Provide} repeats the target member as it is declared: the modifiers are compared before the marker
+ * overlay is applied, and the markers relax the target afterwards, while the transform runs. The constructor
+ * and {@code @Extend} field rules are checked against the target class the same way they are checked while
+ * parsing.
  */
 class ShadowCacheRegistryTest {
-    private static final MarkerFlags MUTABLE = new MarkerFlags(0, Opcodes.ACC_FINAL);
-    private static final MarkerFlags VISIBLE = new MarkerFlags(Opcodes.ACC_PUBLIC, Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED);
 
     @Test
-    void provideFieldFinalIsComparedAfterMarkers() {
-        Field provided = field(ProvidedMembers.class, "finalField");
-        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideField(provided, MarkerTargets.class, MUTABLE));
-        assertThrows(ModifyFormatException.class, () -> ShadowCacheRegistry.validateProvideField(provided, MarkerTargets.class, MarkerFlags.EMPTY));
+    void provideFieldModifiersAreComparedBeforeMarkers() {
+        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideField(field(ProvidedMembers.class, "finalField"), MarkerTargets.class));
+        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideField(field(ProvidedMembers.class, "privateField"), MarkerTargets.class));
+        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideField(field(ProvidedMembers.class, "protectedField"), MarkerTargets.class));
     }
 
     @Test
-    void provideFieldVisibilityIsComparedAfterMarkers() {
-        Field provided = field(ProvidedMembers.class, "privateField");
-        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideField(provided, MarkerTargets.class, VISIBLE));
-        assertThrows(ModifyFormatException.class, () -> ShadowCacheRegistry.validateProvideField(provided, MarkerTargets.class, MarkerFlags.EMPTY));
+    void provideFieldMarkersDoNotHideModifiersMismatch() {
+        // `@Provide @Visible public int privateField` widens the target to public, but the declaration still has
+        // to repeat the target as it is declared, so the mismatch is reported instead of being hidden.
+        assertThrows(ModifyFormatException.class, () -> ShadowCacheRegistry.validateProvideField(field(WidenedMembers.class, "privateField"), MarkerTargets.class));
     }
 
     @Test
-    void provideMethodVisibilityIsComparedAfterMarkers() {
-        Method provided = method(ProvidedMembers.class, "privateMethod");
-        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideMethod(provided, MarkerTargets.class, VISIBLE));
-        assertThrows(ModifyFormatException.class, () -> ShadowCacheRegistry.validateProvideMethod(provided, MarkerTargets.class, MarkerFlags.EMPTY));
+    void provideMethodModifiersAreComparedBeforeMarkers() {
+        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideMethod(method(ProvidedMembers.class, "privateMethod"), MarkerTargets.class));
+    }
+
+    @Test
+    void provideMethodMarkersDoNotHideModifiersMismatch() {
+        assertThrows(ModifyFormatException.class, () -> ShadowCacheRegistry.validateProvideMethod(method(WidenedMembers.class, "privateMethod"), MarkerTargets.class));
+    }
+
+    @Test
+    void provideMethodIgnoresAbstractOfTheDeclaration() {
+        // A body-less declaration of an abstract modify class is compiled as abstract, but @Provide only maps
+        // the member reference, so the abstract flag of the source is not compared.
+        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideMethod(method(AbstractMembers.class, "packageMethod"), MarkerTargets.class));
+    }
+
+    @Test
+    void provideMethodMismatchReportsBothModifierSets() {
+        ModifyFormatException error = assertThrows(ModifyFormatException.class,
+                () -> ShadowCacheRegistry.validateProvideMethod(method(WidenedMembers.class, "privateMethod"), MarkerTargets.class));
+        assertTrue(error.getMessage().contains("privateMethod"), error.getMessage());
+        assertTrue(error.getMessage().contains("declared public"), error.getMessage());
+        assertTrue(error.getMessage().contains("target private"), error.getMessage());
     }
 
     @Test
@@ -120,12 +137,27 @@ class ShadowCacheRegistryTest {
 
     @SuppressWarnings("unused")
     private static class ProvidedMembers {
-        private int finalField;
+        private final int finalField = 0;
+        private int privateField;
+        protected int protectedField;
+
+        private int privateMethod() {
+            return 0;
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static class WidenedMembers {
         public int privateField;
 
         public int privateMethod() {
             return 0;
         }
+    }
+
+    @SuppressWarnings("unused")
+    private abstract static class AbstractMembers {
+        abstract int packageMethod();
     }
 
     private static java.lang.reflect.Constructor<?> constructor(Class<?> type, Class<?>... parameters) {
