@@ -25,7 +25,12 @@ public final class GammaXTestModify extends JavaPlugin {
             try {
                 Constructor<?> constructor = clazz.getConstructor(String.class);
                 Vector newVector = (Vector) constructor.newInstance("a");
-                if(newVector instanceof VectorAccessor newAccessor) System.out.println(newAccessor.getName_903e8i2193u20193u02918());
+                if(newVector instanceof VectorAccessor newAccessor) {
+                    System.out.println(newAccessor.getName_903e8i2193u20193u02918());
+                    System.out.println(newVector.getX());
+                    System.out.println(newVector.getY());
+                    System.out.println(newVector.getZ());
+                }
             } catch (NoSuchMethodException | InvocationTargetException | InstantiationException | IllegalAccessException ignored) {
                 System.out.println("Ошибка конструктор не найден");
             }
