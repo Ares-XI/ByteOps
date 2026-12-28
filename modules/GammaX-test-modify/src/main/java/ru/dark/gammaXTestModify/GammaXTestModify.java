@@ -22,9 +22,11 @@ public final class GammaXTestModify extends JavaPlugin {
             System.out.println("set new my custom value: " + 123213);
             accessor.setMyCustomValue_903e8i2193u20193u02918(123213);
             System.out.println("new my custom value: " + accessor.getMyCustomValue_903e8i2193u20193u02918());
+            accessor.myInvoke_d21bh789d2h198pdhj189dh12890d();
+            System.out.println("after my invoke: " + test.getX() + " " + test.getY() + " " + test.getZ());
             try {
                 Constructor<?> constructor = clazz.getConstructor(String.class);
-                Vector newVector = (Vector) constructor.newInstance("a");
+                Vector newVector = ((Vector) constructor.newInstance("a"));
                 if(newVector instanceof VectorAccessor newAccessor) {
                     System.out.println(newAccessor.getName_903e8i2193u20193u02918());
                     System.out.println(newVector.getX());
