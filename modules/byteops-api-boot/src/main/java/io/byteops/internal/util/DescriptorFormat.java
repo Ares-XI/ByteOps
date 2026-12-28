@@ -1,81 +1,17 @@
 package io.byteops.internal.util;
 
-import io.byteops.modify.util.MethodReference;
 import org.jetbrains.annotations.ApiStatus;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.MethodNode;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
-
 @ApiStatus.Internal
 public final class DescriptorFormat {
-    public static int getAccessModifiers(Field field) {
-        int modifiers = field.getModifiers();
-        int access = 0;
-
-        if (Modifier.isPublic(modifiers)) access |= Opcodes.ACC_PUBLIC;
-        if (Modifier.isPrivate(modifiers)) access |= Opcodes.ACC_PRIVATE;
-        if (Modifier.isProtected(modifiers)) access |= Opcodes.ACC_PROTECTED;
-        if (Modifier.isStatic(modifiers)) access |= Opcodes.ACC_STATIC;
-        if (Modifier.isFinal(modifiers)) access |= Opcodes.ACC_FINAL;
-        if (Modifier.isVolatile(modifiers)) access |= Opcodes.ACC_VOLATILE;
-        if (Modifier.isTransient(modifiers)) access |= Opcodes.ACC_TRANSIENT;
-
-        return access;
-    }
-
-    public static String getMethodDescriptor(MethodReference signature) {
-        return getMethodDescriptor(signature.parameters(), signature.result());
-    }
-
-    public static String getMethodDescriptor(java.lang.reflect.Method method) {
-        StringBuilder desc = new StringBuilder("(");
-        for (Class<?> param : method.getParameterTypes()) desc.append(getDescriptor(param));
-        desc.append(")").append(getDescriptor(method.getReturnType()));
-        return desc.toString();
-    }
-
-    public static String getConstructorDescriptor(java.lang.reflect.Constructor<?> constructor) {
-        return getMethodDescriptor(constructor.getParameterTypes(), void.class);
-    }
-
-    public static String getDescriptor(Class<?> type) {
-        if (type == boolean.class) return "Z";
-        if (type == byte.class) return "B";
-        if (type == char.class) return "C";
-        if (type == short.class) return "S";
-        if (type == int.class) return "I";
-        if (type == long.class) return "J";
-        if (type == float.class) return "F";
-        if (type == double.class) return "D";
-        if (type == void.class) return "V";
-
-        if (type.isArray()) return "[" + getDescriptor(type.getComponentType());
-        return "L" + type.getName().replace('.', '/') + ";";
-    }
-
-    public static int getLoadOpcode(Class<?> type) {
-        if (type == int.class || type == boolean.class || type == byte.class || type == char.class || type == short.class) return Opcodes.ILOAD;
-        if (type == long.class) return Opcodes.LLOAD;
-        if (type == float.class) return Opcodes.FLOAD;
-        if (type == double.class) return Opcodes.DLOAD;
-        return Opcodes.ALOAD;
-    }
-
     public static int getParamIndex(MethodNode method, int paramIndex, int startIndex) {
         int index = startIndex;
         Type[] argTypes = Type.getArgumentTypes(method.desc);
         for (int i = 0; i < paramIndex; i++) index += argTypes[i].getSize();
         return index;
-    }
-
-    public static String getMethodDescriptor(Class<?>[] parameterTypes, Class<?> returnType) {
-        StringBuilder desc = new StringBuilder("(");
-        for (Class<?> param : parameterTypes) desc.append(getDescriptor(param));
-        desc.append(")").append(getDescriptor(returnType));
-        return desc.toString();
     }
 
     public static int getReturnOpcode(Type type) {

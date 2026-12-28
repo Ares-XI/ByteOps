@@ -1,13 +1,10 @@
 package io.byteops.internal.format.marker;
 
+import io.byteops.internal.asm.TestClasses;
 import io.byteops.modify.Mutable;
 import io.byteops.modify.Visible;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.Opcodes;
-
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,36 +13,37 @@ class MarkerResolverTest {
 
     @Test
     void resolvesMutableOnFieldMethodAndClass() {
-        assertMutable(MarkerResolver.resolve(field(Marked.class, "mutableField")));
-        assertMutable(MarkerResolver.resolve(method(Marked.class, "mutableMethod")));
-        assertMutable(MarkerResolver.resolve(MutableType.class));
+        assertMutable(MarkerResolver.resolve(TestClasses.field(Marked.class, "mutableField")));
+        assertMutable(MarkerResolver.resolve(TestClasses.method(Marked.class, "mutableMethod")));
+        assertMutable(MarkerResolver.resolve(TestClasses.info(MutableType.class)));
     }
 
     @Test
     void resolvesVisibleOnFieldMethodAndClass() {
-        assertVisible(MarkerResolver.resolve(field(Marked.class, "visibleField")));
-        assertVisible(MarkerResolver.resolve(method(Marked.class, "visibleMethod")));
-        assertVisible(MarkerResolver.resolve(VisibleType.class));
+        assertVisible(MarkerResolver.resolve(TestClasses.field(Marked.class, "visibleField")));
+        assertVisible(MarkerResolver.resolve(TestClasses.method(Marked.class, "visibleMethod")));
+        assertVisible(MarkerResolver.resolve(TestClasses.info(VisibleType.class)));
     }
 
     @Test
     void resolvesVisibleOnConstructor() {
-        assertVisible(MarkerResolver.resolve(constructor(Marked.class)));
-        assertTrue(MarkerResolver.resolve(constructor(PlainType.class)).isEmpty());
+        assertVisible(MarkerResolver.resolve(TestClasses.constructor(Marked.class)));
+        assertTrue(MarkerResolver.resolve(TestClasses.constructor(PlainType.class)).isEmpty());
     }
 
     @Test
     void combinesBothMarkers() {
-        MarkerFlags flags = MarkerResolver.resolve(field(Marked.class, "mutableAndVisibleField"));
+        MarkerFlags flags = MarkerResolver.resolve(TestClasses.field(Marked.class, "mutableAndVisibleField"));
         assertEquals(Opcodes.ACC_PUBLIC, flags.add());
         assertEquals(Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED | Opcodes.ACC_FINAL, flags.remove());
     }
 
     @Test
     void elementWithoutMarkersProducesEmptyFlags() {
-        assertTrue(MarkerResolver.resolve(field(Marked.class, "plainField")).isEmpty());
-        assertTrue(MarkerResolver.resolve(method(Marked.class, "plainMethod")).isEmpty());
-        assertTrue(MarkerResolver.resolve(PlainType.class).isEmpty());
+        assertTrue(MarkerResolver.resolve(TestClasses.field(Marked.class, "plainField")).isEmpty());
+        assertTrue(MarkerResolver.resolve(TestClasses.method(Marked.class, "plainMethod")).isEmpty());
+        assertTrue(MarkerResolver.resolve(TestClasses.info(PlainType.class)).isEmpty());
+        assertTrue(MarkerResolver.resolve(null).isEmpty());
     }
 
     private static void assertMutable(MarkerFlags flags) {
@@ -56,30 +54,6 @@ class MarkerResolverTest {
     private static void assertVisible(MarkerFlags flags) {
         assertEquals(Opcodes.ACC_PUBLIC, flags.add());
         assertEquals(Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED, flags.remove());
-    }
-
-    private static Field field(Class<?> type, String name) {
-        try {
-            return type.getDeclaredField(name);
-        } catch (NoSuchFieldException e) {
-            throw new AssertionError(e);
-        }
-    }
-
-    private static Method method(Class<?> type, String name) {
-        try {
-            return type.getDeclaredMethod(name);
-        } catch (NoSuchMethodException e) {
-            throw new AssertionError(e);
-        }
-    }
-
-    private static Constructor<?> constructor(Class<?> type) {
-        try {
-            return type.getDeclaredConstructor();
-        } catch (NoSuchMethodException e) {
-            throw new AssertionError(e);
-        }
     }
 
     @Mutable

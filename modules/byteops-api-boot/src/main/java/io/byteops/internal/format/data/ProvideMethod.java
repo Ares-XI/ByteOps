@@ -1,25 +1,24 @@
 package io.byteops.internal.format.data;
 
+import io.byteops.internal.asm.MethodInfo;
 import io.byteops.internal.format.marker.MarkerFlags;
 import org.jetbrains.annotations.ApiStatus;
 
-import java.lang.reflect.Method;
-
 @ApiStatus.Internal
 public final class ProvideMethod {
-    private final Method method;
+    private final MethodInfo method;
     private final MarkerFlags markers;
 
-    public ProvideMethod(Method method) {
+    public ProvideMethod(MethodInfo method) {
         this(method, MarkerFlags.EMPTY);
     }
 
-    public ProvideMethod(Method method, MarkerFlags markers) {
+    public ProvideMethod(MethodInfo method, MarkerFlags markers) {
         this.method = method;
         this.markers = markers == null ? MarkerFlags.EMPTY : markers;
     }
 
-    public Method method() {
+    public MethodInfo method() {
         return method;
     }
 

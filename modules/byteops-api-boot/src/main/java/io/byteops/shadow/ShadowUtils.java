@@ -21,6 +21,7 @@ public abstract class ShadowUtils {
     public static final Class<?> SHADOW_JSON_PARSER = ShadowJsonParser.class;
     public static final Class<?> SHADOW_CACHE_REGISTRY = ShadowCacheRegistry.class;
     public static final Class<?> SHADOW_MODIFY_TRANSFORMER = ShadowModifyTransformer.class;
+    public static final Class<?> SHADOW_CLASS_PARSER = ShadowClassParser.class;
 
     private static volatile boolean isLocked = false;
     private static volatile Thread shutdownHook;
@@ -37,6 +38,7 @@ public abstract class ShadowUtils {
         ShadowJsonParser.init();
         ShadowCacheRegistry.init();
         ShadowModifyTransformer.init();
+        ShadowClassParser.init();
 
         registerLibraries(currentLibraries);
 
@@ -68,6 +70,12 @@ public abstract class ShadowUtils {
             ShadowClassLoader.instance.close();
         } catch (Throwable t) {
             printStream().println("[WARN]: failed to close class loader: " + t);
+        }
+
+        try {
+            ShadowClassParser.instance.clearCache();
+        } catch (Throwable t) {
+            printStream().println("[WARN]: failed to clear class parser cache: " + t);
         }
 
         FormatModifyTransformer.clearRuntimeState();

@@ -16,6 +16,11 @@ public final class TestJarClassLoader extends JarClassLoader {
         jarFiles.put(file.getAbsolutePath(), new JarFile(file));
     }
 
+    /** {@code true} when the class was actually defined by this loader. */
+    public boolean isLoaded(String binaryName) {
+        return classCache.containsKey(binaryName);
+    }
+
     @Override
     public void close() {
         for (JarFile jar : jarFiles.values()) {

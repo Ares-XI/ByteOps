@@ -1,18 +1,19 @@
 package io.byteops.internal.format.functional;
 
 import io.byteops.internal.InternalBootManager;
+import io.byteops.internal.asm.ClassInfo;
+import io.byteops.internal.asm.MemberLookup;
+import io.byteops.internal.asm.MethodInfo;
 import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.format.FunctionalModifier;
-import io.byteops.internal.util.DescriptorFormat;
+import io.byteops.internal.instrumentation.AsmClassParser;
 import org.jetbrains.annotations.ApiStatus;
 import org.objectweb.asm.*;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.io.PrintStream;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -22,10 +23,10 @@ import java.util.Set;
 
 @ApiStatus.Internal
 public final class InterfaceImplementation implements FunctionalModifier {
-    private final Class<?> targetClass;
-    private final Class<?> interfaceClass;
+    private final ClassInfo targetClass;
+    private final ClassInfo interfaceClass;
 
-    public InterfaceImplementation(Class<?> targetClass, Class<?> interfaceClass) {
+    public InterfaceImplementation(ClassInfo targetClass, ClassInfo interfaceClass) {
         this.targetClass = targetClass;
         this.interfaceClass = interfaceClass;
     }
@@ -35,35 +36,35 @@ public final class InterfaceImplementation implements FunctionalModifier {
         if (classBytes == null || classBytes.length == 0) return classBytes;
 
         try {
-            if (targetClass == null || interfaceClass == null || !interfaceClass.isInterface()) throw new ModifyFormatException("invalid interface implementation for " + targetClass);
-            if (!isAccessible(interfaceClass, targetClass)) throw new ModifyFormatException("interface is not accessible from target: " + interfaceClass.getName());
+            if (targetClass == null || interfaceClass == null || !interfaceClass.isInterface()) throw new ModifyFormatException("invalid interface implementation for " + (targetClass == null ? "<null>" : targetClass.binaryName()));
+            if (!isAccessible(interfaceClass, targetClass)) throw new ModifyFormatException("interface is not accessible from target: " + interfaceClass.binaryName());
 
             ClassReader reader = new ClassReader(classBytes);
             ClassNode classNode = new ClassNode();
             reader.accept(classNode, 0);
 
-            if (targetClass.isPrimitive() || targetClass.isArray() || targetClass.isAnnotation()) throw new ModifyFormatException("target class is not a normal class: " + targetClass.getName());
-            if (!targetClass.getName().replace('.', '/').equals(classNode.name)) throw new ModifyFormatException("target class mismatch: expected " + targetClass.getName() + ", got " + classNode.name.replace('/', '.'));
+            if (targetClass.isAnnotation()) throw new ModifyFormatException("target class is not a normal class: " + targetClass.binaryName());
+            if (!targetClass.internalName().equals(classNode.name)) throw new ModifyFormatException("target class mismatch: expected " + targetClass.binaryName() + ", got " + classNode.name.replace('/', '.'));
 
             if ((classNode.access & Opcodes.ACC_MODULE) != 0) throw new ModifyFormatException("cannot add interface to module-info");
             if ((classNode.access & Opcodes.ACC_ANNOTATION) != 0) throw new ModifyFormatException("cannot add interface to annotation type");
 
-            String interfaceName = internalName(interfaceClass);
+            String interfaceName = interfaceClass.internalName();
             if (classNode.interfaces.contains(interfaceName)) return classBytes;
 
             if ((classNode.access & Opcodes.ACC_INTERFACE) == 0 && (classNode.access & Opcodes.ACC_ABSTRACT) == 0) {
-                if (interfaceClass.isAssignableFrom(targetClass)) return classBytes;
+                if (MemberLookup.implementsInterface(targetClass, interfaceName, resolver())) return classBytes;
 
-                Map<String, Method> required = collectRequiredMethods(interfaceClass);
+                Map<String, MethodInfo> required = collectRequiredMethods(interfaceClass);
                 List<String> errors = new ArrayList<>();
 
-                for (Method method : required.values()) {
+                for (MethodInfo method : required.values()) {
                     if (!isImplemented(classNode, method)) {
-                        errors.add("Method " + method.getName() + DescriptorFormat.getMethodDescriptor(method) + " from interface " + interfaceClass.getName() + " is not implemented as public instance method");
+                        errors.add("Method " + method.name() + method.desc() + " from interface " + interfaceClass.binaryName() + " is not implemented as public instance method");
                     }
                 }
 
-                if (!errors.isEmpty()) throw new ModifyFormatException(String.join("; ", errors) + " (target " + targetClass.getName() + ")");
+                if (!errors.isEmpty()) throw new ModifyFormatException(String.join("; ", errors) + " (target " + targetClass.binaryName() + ")");
             }
 
             classNode.interfaces.add(interfaceName);
@@ -76,51 +77,50 @@ public final class InterfaceImplementation implements FunctionalModifier {
             throw e;
         } catch (Throwable t) {
             log(t);
-            throw new ModifyInternalException(t, "failed to add interface " + (interfaceClass == null ? "<null>" : interfaceClass.getName()) + " to " + (targetClass == null ? "<null>" : targetClass.getName()));
+            throw new ModifyInternalException(t, "failed to add interface " + (interfaceClass == null ? "<null>" : interfaceClass.binaryName()) + " to " + (targetClass == null ? "<null>" : targetClass.binaryName()));
         }
     }
 
     private void log(Throwable throwable) {
         PrintStream stream = out();
-        stream.println("[ByteOps][InterfaceImplementation] failed to add " + (interfaceClass == null ? "<null>" : interfaceClass.getName()));
+        stream.println("[ByteOps][InterfaceImplementation] failed to add " + (interfaceClass == null ? "<null>" : interfaceClass.binaryName()));
         if (throwable != null) throwable.printStackTrace(stream);
     }
 
-    private Map<String, Method> collectRequiredMethods(Class<?> iface) {
-        Map<String, Method> result = new LinkedHashMap<>();
-        collectRequiredMethods(iface, result, new HashSet<>());
+    private Map<String, MethodInfo> collectRequiredMethods(ClassInfo iface) {
+        Map<String, MethodInfo> result = new LinkedHashMap<>();
+        collectRequiredMethods(iface, result, new HashSet<String>());
         return result;
     }
 
-    private void collectRequiredMethods(Class<?> iface, Map<String, Method> result, Set<Class<?>> visited) {
-        if (iface == null || !visited.add(iface)) return;
+    private void collectRequiredMethods(ClassInfo iface, Map<String, MethodInfo> result, Set<String> visited) {
+        if (iface == null || !visited.add(iface.internalName())) return;
 
-        for (Method method : iface.getDeclaredMethods()) {
-            int modifiers = method.getModifiers();
-            if (Modifier.isStatic(modifiers) || Modifier.isPrivate(modifiers)) continue;
-            if (method.isDefault()) continue;
-            if (!Modifier.isAbstract(modifiers)) continue;
+        for (MethodInfo method : iface.methods()) {
+            int access = method.access();
+            if ((access & Opcodes.ACC_STATIC) != 0 || (access & Opcodes.ACC_PRIVATE) != 0) continue;
+            if ((access & Opcodes.ACC_ABSTRACT) == 0) continue;
             if (isObjectMethod(method)) continue;
 
-            String key = method.getName() + DescriptorFormat.getMethodDescriptor(method);
+            String key = method.name() + method.desc();
             if (!result.containsKey(key)) result.put(key, method);
         }
 
-        for (Class<?> parent : iface.getInterfaces()) collectRequiredMethods(parent, result, visited);
+        for (String parent : iface.interfaces()) collectRequiredMethods(resolver().resolve(parent), result, visited);
     }
 
-    private boolean isImplemented(ClassNode classNode, Method interfaceMethod) {
-        String name = interfaceMethod.getName();
-        String descriptor = DescriptorFormat.getMethodDescriptor(interfaceMethod);
+    private boolean isImplemented(ClassNode classNode, MethodInfo interfaceMethod) {
+        String name = interfaceMethod.name();
+        String descriptor = interfaceMethod.desc();
 
         for (MethodNode method : classNode.methods) if (method.name.equals(name) && method.desc.equals(descriptor)) return isValidImplementation(method.access, classNode.access);
 
-        for (Class<?> current = targetClass; current != null; current = current.getSuperclass()) {
-            for (Method method : current.getDeclaredMethods()) {
-                if (!method.getName().equals(name)) continue;
-                if (!DescriptorFormat.getMethodDescriptor(method).equals(descriptor)) continue;
-                return isValidImplementation(method.getModifiers(), classNode.access);
-            }
+        MemberLookup.Resolver resolver = resolver();
+        Set<String> visited = new HashSet<>();
+        for (ClassInfo current = targetClass; current != null && visited.add(current.internalName()); ) {
+            MethodInfo method = current.method(name, descriptor);
+            if (method != null) return isValidImplementation(method.access(), classNode.access);
+            current = current.superName() == null ? null : resolver.resolve(current.superName());
         }
 
         return false;
@@ -133,29 +133,23 @@ public final class InterfaceImplementation implements FunctionalModifier {
         return (methodAccess & Opcodes.ACC_ABSTRACT) == 0 || (classAccess & Opcodes.ACC_ABSTRACT) != 0;
     }
 
-    private boolean isObjectMethod(Method method) {
-        String name = method.getName();
-        String descriptor = DescriptorFormat.getMethodDescriptor(method);
+    private boolean isObjectMethod(MethodInfo method) {
+        String name = method.name();
+        String descriptor = method.desc();
         if (name.equals("equals") && descriptor.equals("(Ljava/lang/Object;)Z")) return true;
         if (name.equals("hashCode") && descriptor.equals("()I")) return true;
         return name.equals("toString") && descriptor.equals("()Ljava/lang/String;");
     }
 
-    private boolean isAccessible(Class<?> type, Class<?> target) {
-        int modifiers = type.getModifiers();
-        if (Modifier.isPublic(modifiers)) return true;
-        if (Modifier.isPrivate(modifiers)) return false;
-        return packageName(type).equals(packageName(target));
+    private boolean isAccessible(ClassInfo type, ClassInfo target) {
+        if (type.isPublic()) return true;
+        if ((type.access() & Opcodes.ACC_PRIVATE) != 0) return false;
+        return type.packageName().equals(target.packageName());
     }
 
-    private String packageName(Class<?> type) {
-        String name = type.getName();
-        int index = name.lastIndexOf('.');
-        return index < 0 ? "" : name.substring(0, index);
-    }
-
-    private String internalName(Class<?> type) {
-        return type.getName().replace('.', '/');
+    private MemberLookup.Resolver resolver() {
+        AsmClassParser parser = AsmClassParser.getInstance();
+        return parser == null ? name -> null : parser.resolver();
     }
 
     private PrintStream out() {

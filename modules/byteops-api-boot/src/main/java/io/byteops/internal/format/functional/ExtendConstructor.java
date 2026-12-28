@@ -1,25 +1,24 @@
 package io.byteops.internal.format.functional;
 
+import io.byteops.internal.asm.ClassInfo;
+import io.byteops.internal.asm.MethodInfo;
 import io.byteops.internal.format.FunctionalModifier;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
-import io.byteops.internal.format.marker.MarkerFlags;
 import org.jetbrains.annotations.ApiStatus;
-
-import java.lang.reflect.Constructor;
 
 @ApiStatus.Internal
 public final class ExtendConstructor implements FunctionalModifier {
-    private final Constructor<?> constructor;
+    private final MethodInfo constructor;
     private final ExtendMethodProcessor processor;
 
-    public ExtendConstructor(Constructor<?> constructor, Class<?> targetClass, ProvideField[] provideFields, ProvideMethod[] provideMethods, ExtendField[] extendFields, ExtendMethod[] extendMethods) {
+    public ExtendConstructor(MethodInfo constructor, ClassInfo targetClass, ProvideField[] provideFields, ProvideMethod[] provideMethods, ExtendField[] extendFields, ExtendMethod[] extendMethods) {
         this.constructor = constructor;
-        this.processor = new ExtendMethodProcessor(constructor, targetClass, provideFields, extendFields, provideMethods, MarkerFlags.EMPTY);
+        this.processor = new ExtendMethodProcessor(constructor, targetClass, provideFields, extendFields, provideMethods, null);
         this.processor.registerExtendMethods(extendMethods);
     }
 
-    public Constructor<?> getConstructor() {
+    public MethodInfo constructorInfo() {
         return constructor;
     }
 

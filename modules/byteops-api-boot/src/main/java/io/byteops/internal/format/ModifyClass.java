@@ -1,5 +1,6 @@
 package io.byteops.internal.format;
 
+import io.byteops.internal.asm.ClassInfo;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
 import io.byteops.internal.format.functional.inject.Injector;
@@ -12,8 +13,8 @@ import org.jetbrains.annotations.ApiStatus;
 
 @ApiStatus.Internal
 public final class ModifyClass {
-    private final Class<?> modifyClass;
-    private final Class<?> targetClass;
+    private final String modifyClassName;
+    private final ClassInfo target;
     private final ProvideField[] provideFields;
     private final ExtendField[] extendFields;
     private final ProvideMethod[] provideMethods;
@@ -24,8 +25,8 @@ public final class ModifyClass {
     private final MarkerModifier markers;
 
     public ModifyClass(
-            Class<?> modifyClass,
-            Class<?> targetClass,
+            String modifyClassName,
+            ClassInfo target,
             ProvideField[] provideFields,
             ExtendField[] extendFields,
             ProvideMethod[] provideMethods,
@@ -35,8 +36,8 @@ public final class ModifyClass {
             InterfaceImplementation[] interfaceImplementations,
             MarkerModifier markers
     ) {
-        this.modifyClass = modifyClass;
-        this.targetClass = targetClass;
+        this.modifyClassName = modifyClassName;
+        this.target = target;
         this.provideFields = provideFields;
         this.extendFields = extendFields;
         this.provideMethods = provideMethods;
@@ -47,12 +48,14 @@ public final class ModifyClass {
         this.markers = markers == null ? MarkerModifier.EMPTY : markers;
     }
 
-    public Class<?> getModifyClass() {
-        return modifyClass;
+    /** Internal name of the {@code @Modify} class, e.g. {@code ru/dark/VectorModify}. */
+    public String getModifyClassName() {
+        return modifyClassName;
     }
 
-    public Class<?> getTargetClass() {
-        return targetClass;
+    /** Metadata of the target class, parsed from bytecode. */
+    public ClassInfo getTarget() {
+        return target;
     }
 
     public ProvideField[] getProvideFields() {

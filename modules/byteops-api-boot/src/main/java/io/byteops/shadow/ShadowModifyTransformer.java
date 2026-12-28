@@ -72,15 +72,15 @@ final class ShadowModifyTransformer extends FormatModifyTransformer implements C
         List<Injector> injectors = new ArrayList<>();
 
         for (ModifyClass modifyClass : cache.getCache()) {
-            if (modifyClass == null || modifyClass.getTargetClass() == null) continue;
-            if (!modifyClass.getTargetClass().getName().replace('.', '/').equals(className)) continue;
+            if (modifyClass == null || modifyClass.getTarget() == null) continue;
+            if (!modifyClass.getTarget().internalName().equals(className)) continue;
 
             byte[] bundleBytes = bytecode;
             int bundleInjectors = injectors.size();
             try {
-                byte[] modifyByteCode = JarClassLoader.getInstance().getClassBytes(modifyClass.getModifyClass().getName());
+                byte[] modifyByteCode = JarClassLoader.getInstance().getClassBytes(modifyClass.getModifyClassName().replace('/', '.'));
                 if (modifyByteCode == null) {
-                    log("class bytecode not found in GammaClassLoader cache for " + modifyClass.getModifyClass().getName(), null);
+                    log("class bytecode not found in GammaClassLoader cache for " + modifyClass.getModifyClassName(), null);
                     continue;
                 }
 
@@ -102,7 +102,7 @@ final class ShadowModifyTransformer extends FormatModifyTransformer implements C
             } catch (Throwable t) {
                 bytecode = bundleBytes;
                 injectors.subList(bundleInjectors, injectors.size()).clear();
-                log("failed to apply modification " + modifyClass.getModifyClass().getName() + " to " + className + ", all changes of this modification were rolled back", t);
+                log("failed to apply modification " + modifyClass.getModifyClassName() + " to " + className + ", all changes of this modification were rolled back", t);
             }
         }
 

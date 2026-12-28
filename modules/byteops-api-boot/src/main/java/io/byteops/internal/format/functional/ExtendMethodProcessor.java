@@ -1,6 +1,9 @@
 package io.byteops.internal.format.functional;
 
 import io.byteops.internal.InternalBootManager;
+import io.byteops.internal.asm.ClassInfo;
+import io.byteops.internal.asm.FieldInfo;
+import io.byteops.internal.asm.MethodInfo;
 import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.format.marker.MarkerFlags;
@@ -8,13 +11,10 @@ import io.byteops.internal.util.MemberMapping;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
 import io.byteops.internal.instrumentation.JarClassLoader;
-import io.byteops.internal.util.DescriptorFormat;
 import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
 
 import java.io.PrintStream;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Method;
 import java.util.*;
 
 final class ExtendMethodProcessor {
@@ -24,7 +24,7 @@ final class ExtendMethodProcessor {
     private final String sourceName;
     private final String sourceDescriptor;
     private final boolean constructor;
-    private final Class<?> targetClass;
+    private final boolean targetInterface;
     private final String sourceOwner;
     private final String targetOwner;
     private final byte[] sourceClassBytes;
@@ -34,35 +34,21 @@ final class ExtendMethodProcessor {
     private final Map<MemberKey, MemberMapping> fieldTargets = new HashMap<>();
     private final Map<MemberKey, String> methodTargets = new HashMap<>();
 
-    ExtendMethodProcessor(Method sourceMethod, Class<?> targetClass, ProvideField[] provideFields, ExtendField[] extendFields, ProvideMethod[] provideMethods, MarkerFlags markers) {
-        this(sourceMethod == null ? null : sourceMethod.getDeclaringClass(),
-                sourceMethod == null ? null : sourceMethod.getName(),
-                sourceMethod == null ? null : DescriptorFormat.getMethodDescriptor(sourceMethod),
-                false, targetClass, provideFields, extendFields, provideMethods, markers);
-    }
-
-    ExtendMethodProcessor(Constructor<?> sourceConstructor, Class<?> targetClass, ProvideField[] provideFields, ExtendField[] extendFields, ProvideMethod[] provideMethods, MarkerFlags markers) {
-        this(sourceConstructor == null ? null : sourceConstructor.getDeclaringClass(),
-                "<init>",
-                sourceConstructor == null ? null : DescriptorFormat.getConstructorDescriptor(sourceConstructor),
-                true, targetClass, provideFields, extendFields, provideMethods, markers);
-    }
-
-    private ExtendMethodProcessor(Class<?> sourceClass, String sourceName, String sourceDescriptor, boolean constructor, Class<?> targetClass, ProvideField[] provideFields, ExtendField[] extendFields, ProvideMethod[] provideMethods, MarkerFlags markers) {
-        this.sourceName = sourceName;
-        this.sourceDescriptor = sourceDescriptor;
-        this.constructor = constructor;
-        this.targetClass = targetClass;
+    ExtendMethodProcessor(MethodInfo source, ClassInfo targetClass, ProvideField[] provideFields, ExtendField[] extendFields, ProvideMethod[] provideMethods, MarkerFlags markers) {
+        this.sourceName = source == null ? null : source.name();
+        this.sourceDescriptor = source == null ? null : source.desc();
+        this.constructor = source != null && source.isConstructor();
+        this.targetInterface = targetClass != null && targetClass.isInterface();
         this.markers = markers == null ? MarkerFlags.EMPTY : markers;
-        this.sourceOwner = sourceClass == null ? null : internalName(sourceClass);
-        this.targetOwner = targetClass == null ? null : internalName(targetClass);
+        this.sourceOwner = source == null ? null : source.owner();
+        this.targetOwner = targetClass == null ? null : targetClass.internalName();
 
         byte[] bytes = null;
         try {
             JarClassLoader loader = JarClassLoader.getInstance();
-            if (loader != null && sourceClass != null) bytes = loader.getClassBytes(sourceClass.getName());
+            if (loader != null && sourceOwner != null) bytes = loader.getClassBytes(sourceOwner.replace('/', '.'));
         } catch (Throwable t) {
-            log("cannot read source class: " + (sourceClass == null ? "<null>" : sourceClass.getName()), t);
+            log("cannot read source class: " + (sourceOwner == null ? "<null>" : sourceOwner), t);
         }
         this.sourceClassBytes = bytes;
 
@@ -80,11 +66,11 @@ final class ExtendMethodProcessor {
     void registerExtendMethods(ExtendMethod[] allExtendMethods) {
         if (allExtendMethods == null) return;
         for (ExtendMethod extendMethod : allExtendMethods) {
-            if (extendMethod == null || extendMethod.getMethod() == null) continue;
+            if (extendMethod == null || extendMethod.methodInfo() == null) continue;
             try {
-                addMethodTarget(extendMethod.getMethod());
+                addMethodTarget(extendMethod.methodInfo());
             } catch (Throwable t) {
-                log("failed to register extend method " + extendMethod.getMethod(), t);
+                log("failed to register extend method " + extendMethod.methodInfo(), t);
             }
         }
     }
@@ -92,12 +78,12 @@ final class ExtendMethodProcessor {
     void registerConstructors(ExtendConstructor[] allConstructors) {
         if (allConstructors == null) return;
         for (ExtendConstructor extendConstructor : allConstructors) {
-            if (extendConstructor == null || extendConstructor.getConstructor() == null) continue;
+            if (extendConstructor == null || extendConstructor.constructorInfo() == null) continue;
             try {
-                Constructor<?> source = extendConstructor.getConstructor();
-                addMethodTarget(internalName(source.getDeclaringClass()), "<init>", DescriptorFormat.getConstructorDescriptor(source));
+                MethodInfo source = extendConstructor.constructorInfo();
+                addMethodTarget(source.owner(), "<init>", source.desc());
             } catch (Throwable t) {
-                log("failed to register @Constructor " + extendConstructor.getConstructor(), t);
+                log("failed to register @Constructor " + extendConstructor.constructorInfo(), t);
             }
         }
     }
@@ -105,7 +91,7 @@ final class ExtendMethodProcessor {
     byte[] apply(byte[] targetClassBytes) {
         if (targetClassBytes == null || targetClassBytes.length == 0) return targetClassBytes;
         if (preparationError != null) throw new ModifyInternalException(preparationError, "failed to prepare " + describeSource());
-        if (targetClass == null || targetOwner == null) throw new ModifyInternalException("target class is unavailable for " + describeSource());
+        if (targetOwner == null) throw new ModifyInternalException("target class is unavailable for " + describeSource());
         if (sourceClassBytes == null) throw new ModifyInternalException("source bytecode is unavailable for " + describeSource());
 
         try {
@@ -273,18 +259,18 @@ final class ExtendMethodProcessor {
         boolean fieldHandle = handle.getTag() == Opcodes.H_GETFIELD || handle.getTag() == Opcodes.H_GETSTATIC || handle.getTag() == Opcodes.H_PUTFIELD || handle.getTag() == Opcodes.H_PUTSTATIC;
         if (fieldHandle) {
             MemberMapping mapping = fieldTargets.get(key);
-            if (mapping != null) return new Handle(handle.getTag(), mapping.owner(), mapping.name(), remapDescriptor(handle.getDesc()), targetClass != null && targetClass.isInterface());
+            if (mapping != null) return new Handle(handle.getTag(), mapping.owner(), mapping.name(), remapDescriptor(handle.getDesc()), targetInterface);
             throw new ModifyFormatException("unresolved @Extend field handle: " + handle.getOwner() + "." + handle.getName() + handle.getDesc());
         }
 
         String newOwner = methodTargets.get(key);
-        if (newOwner != null) return new Handle(handle.getTag(), newOwner, handle.getName(), remapDescriptor(handle.getDesc()), targetClass != null && targetClass.isInterface());
+        if (newOwner != null) return new Handle(handle.getTag(), newOwner, handle.getName(), remapDescriptor(handle.getDesc()), targetInterface);
 
         MethodNode helper = findMethod(sourceNode, handle.getName(), handle.getDesc());
         if (helper == null || isNotSyntheticHelper(helper)) throw new ModifyFormatException("unresolved @Extend handle: " + handle.getOwner() + "." + handle.getName() + handle.getDesc());
 
         addHelper(helper, sourceNode, helpers, visiting);
-        return new Handle(handle.getTag(), targetOwner, handle.getName(), handle.getDesc(), targetClass != null && targetClass.isInterface());
+        return new Handle(handle.getTag(), targetOwner, handle.getName(), handle.getDesc(), targetInterface);
     }
 
     private Object remapConstant(Object value, ClassNode sourceNode, Map<String, MethodNode> helpers, Set<String> visiting) {
@@ -374,9 +360,9 @@ final class ExtendMethodProcessor {
         return (method.access & Opcodes.ACC_SYNTHETIC) == 0 && !method.name.startsWith(LAMBDA_PREFIX);
     }
 
-    private void addMethodTarget(Method method) {
+    private void addMethodTarget(MethodInfo method) {
         if (method == null) return;
-        addMethodTarget(internalName(method.getDeclaringClass()), method.getName(), DescriptorFormat.getMethodDescriptor(method));
+        addMethodTarget(method.owner(), method.name(), method.desc());
     }
 
     private void addMethodTarget(String owner, String name, String descriptor) {
@@ -384,21 +370,15 @@ final class ExtendMethodProcessor {
         methodTargets.put(new MemberKey(owner, name, descriptor), targetOwner);
     }
 
-    private void addFieldTarget(java.lang.reflect.Field field) {
+    private void addFieldTarget(FieldInfo field) {
         if (field == null || targetOwner == null) return;
-        String owner = internalName(field.getDeclaringClass());
-        fieldTargets.put(new MemberKey(owner, field.getName(), DescriptorFormat.getDescriptor(field.getType())), new MemberMapping(targetOwner, field.getName()));
+        fieldTargets.put(new MemberKey(field.owner(), field.name(), field.desc()), new MemberMapping(targetOwner, field.name()));
     }
 
     private void addFieldTarget(ExtendField field) {
-        if (field == null || field.getField() == null || field.getTargetName() == null || targetOwner == null) return;
-        java.lang.reflect.Field source = field.getField();
-        String owner = internalName(source.getDeclaringClass());
-        fieldTargets.put(new MemberKey(owner, source.getName(), DescriptorFormat.getDescriptor(source.getType())), new MemberMapping(targetOwner, field.getTargetName()));
-    }
-
-    private static String internalName(Class<?> type) {
-        return type.getName().replace('.', '/');
+        if (field == null || field.fieldInfo() == null || field.getTargetName() == null || targetOwner == null) return;
+        FieldInfo source = field.fieldInfo();
+        fieldTargets.put(new MemberKey(source.owner(), source.name(), source.desc()), new MemberMapping(targetOwner, field.getTargetName()));
     }
 
     private static PrintStream out() {

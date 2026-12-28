@@ -3,6 +3,9 @@ package io.byteops.shadow;
 import fixtures.ConstructorTarget;
 import fixtures.FinalFixture;
 import fixtures.MarkerTargets;
+import io.byteops.internal.asm.FieldInfo;
+import io.byteops.internal.asm.MethodInfo;
+import io.byteops.internal.asm.TestClasses;
 import io.byteops.internal.format.ModifyClass;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
@@ -99,7 +102,7 @@ class MarkersIntegrationTest {
                 MarkerTarget.ofField("protectedField", "I", VISIBLE),
                 MarkerTarget.ofMethod("privateMethod", "()I", VISIBLE)
         ));
-        ModifyClass bundle = new ModifyClass(ProvideMarkerMixin.class, MarkerTargets.class,
+        ModifyClass bundle = new ModifyClass(TestClasses.name(ProvideMarkerMixin.class), TestClasses.info(MarkerTargets.class),
                 new ProvideField[]{
                         new ProvideField(field(ProvideMarkerMixin.class, "finalField"), MUTABLE),
                         new ProvideField(field(ProvideMarkerMixin.class, "privateField"), VISIBLE),
@@ -131,12 +134,12 @@ class MarkersIntegrationTest {
 
     @Test
     void extendMembersGetMarkers() throws Exception {
-        ExtendField flagged = new ExtendField(field(ExtendMarkerMixin.class, "flagged"), MarkerTargets.class, VISIBLE);
-        ExtendMethod hooked = new ExtendMethod(method(ExtendMarkerMixin.class, "hooked"), MarkerTargets.class,
+        ExtendField flagged = new ExtendField(field(ExtendMarkerMixin.class, "flagged"), TestClasses.info(MarkerTargets.class), VISIBLE);
+        ExtendMethod hooked = new ExtendMethod(method(ExtendMarkerMixin.class, "hooked"), TestClasses.info(MarkerTargets.class),
                 new ProvideField[0], new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0], MUTABLE);
         hooked.updateMethodMap(new ExtendMethod[]{hooked});
 
-        ModifyClass bundle = new ModifyClass(ExtendMarkerMixin.class, MarkerTargets.class,
+        ModifyClass bundle = new ModifyClass(TestClasses.name(ExtendMarkerMixin.class), TestClasses.info(MarkerTargets.class),
                 new ProvideField[0], new ExtendField[]{flagged}, new ProvideMethod[0],
                 new ExtendMethod[]{hooked}, new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], MarkerModifier.EMPTY);
         installRegistry(bundle);
@@ -159,7 +162,7 @@ class MarkersIntegrationTest {
     void classMarkerMakesNestedTargetPublic() throws Exception {
         Class<?> hidden = Class.forName("fixtures.PrivateNestedFixture$Hidden");
         MarkerModifier markers = new MarkerModifier(Arrays.asList(MarkerTarget.ofClass(VISIBLE)));
-        ModifyClass bundle = new ModifyClass(ClassMarkerMixin.class, hidden,
+        ModifyClass bundle = new ModifyClass(TestClasses.name(ClassMarkerMixin.class), TestClasses.info(hidden),
                 new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
                 new ExtendMethod[0], new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], markers);
         installRegistry(bundle);
@@ -176,7 +179,7 @@ class MarkersIntegrationTest {
     @Test
     void classMarkerRemovesFinalFromTarget() throws Exception {
         MarkerModifier markers = new MarkerModifier(Arrays.asList(MarkerTarget.ofClass(MUTABLE)));
-        ModifyClass bundle = new ModifyClass(ClassMarkerMixin.class, FinalFixture.class,
+        ModifyClass bundle = new ModifyClass(TestClasses.name(ClassMarkerMixin.class), TestClasses.info(FinalFixture.class),
                 new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
                 new ExtendMethod[0], new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], markers);
         installRegistry(bundle);
@@ -194,7 +197,7 @@ class MarkersIntegrationTest {
     @Test
     void constructorMarkerMakesPrivateConstructorPublic() throws Exception {
         MarkerModifier markers = new MarkerModifier(Arrays.asList(MarkerTarget.ofMethod("<init>", "()V", VISIBLE)));
-        ModifyClass bundle = new ModifyClass(ClassMarkerMixin.class, ConstructorTarget.class,
+        ModifyClass bundle = new ModifyClass(TestClasses.name(ClassMarkerMixin.class), TestClasses.info(ConstructorTarget.class),
                 new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
                 new ExtendMethod[0], new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], markers);
         installRegistry(bundle);
@@ -211,9 +214,9 @@ class MarkersIntegrationTest {
 
     @Test
     void missingMarkerTargetRollsBackTheWholeBundle() throws Exception {
-        ExtendField flagged = new ExtendField(field(ExtendMarkerMixin.class, "flagged"), MarkerTargets.class);
+        ExtendField flagged = new ExtendField(field(ExtendMarkerMixin.class, "flagged"), TestClasses.info(MarkerTargets.class));
         MarkerModifier markers = new MarkerModifier(Arrays.asList(MarkerTarget.ofField("absent", "I", MUTABLE)));
-        ModifyClass bundle = new ModifyClass(ExtendMarkerMixin.class, MarkerTargets.class,
+        ModifyClass bundle = new ModifyClass(TestClasses.name(ExtendMarkerMixin.class), TestClasses.info(MarkerTargets.class),
                 new ProvideField[0], new ExtendField[]{flagged}, new ProvideMethod[0],
                 new ExtendMethod[0], new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], markers);
         installRegistry(bundle);
@@ -277,20 +280,12 @@ class MarkersIntegrationTest {
         throw new AssertionError("method not found: " + name + descriptor);
     }
 
-    private static Field field(Class<?> type, String name) {
-        try {
-            return type.getDeclaredField(name);
-        } catch (NoSuchFieldException e) {
-            throw new AssertionError(e);
-        }
+    private static FieldInfo field(Class<?> type, String name) {
+        return TestClasses.field(type, name);
     }
 
-    private static Method method(Class<?> type, String name) {
-        try {
-            return type.getDeclaredMethod(name);
-        } catch (NoSuchMethodException e) {
-            throw new AssertionError(e);
-        }
+    private static MethodInfo method(Class<?> type, String name) {
+        return TestClasses.method(type, name);
     }
 
     private static byte[] readClassBytes(Class<?> type) throws Exception {

@@ -5,6 +5,10 @@ import fixtures.ConstructorInterface;
 import fixtures.ConstructorSuper;
 import fixtures.ConstructorSuperTarget;
 import fixtures.ConstructorTarget;
+import io.byteops.internal.asm.ClassInfo;
+import io.byteops.internal.asm.FieldInfo;
+import io.byteops.internal.asm.MethodInfo;
+import io.byteops.internal.asm.TestClasses;
 import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
@@ -77,7 +81,7 @@ class ExtendConstructorTest {
 
     @Test
     void addsPublicConstructorWithProvidedFieldAccess() throws Exception {
-        ProvideField value = new ProvideField(ValueConstructorMixin.class.getDeclaredField("value"));
+        ProvideField value = new ProvideField(TestClasses.field(ValueConstructorMixin.class, "value"));
         ExtendConstructor extend = constructor(ValueConstructorMixin.class, int.class, ConstructorTarget.class, new ProvideField[]{value});
 
         byte[] transformed = extend.modify(readClassBytes(ConstructorTarget.class));
@@ -123,7 +127,7 @@ class ExtendConstructorTest {
 
     @Test
     void delegatesThisCallToAnotherConstructor() throws Exception {
-        ProvideField value = new ProvideField(DelegatingConstructorMixin.class.getDeclaredField("value"));
+        ProvideField value = new ProvideField(TestClasses.field(DelegatingConstructorMixin.class, "value"));
         ExtendConstructor first = constructor(DelegatingConstructorMixin.class, int.class, ConstructorTarget.class, new ProvideField[]{value});
         ExtendConstructor second = constructor(DelegatingConstructorMixin.class, new Class<?>[]{int.class, int.class}, ConstructorTarget.class, new ProvideField[]{value});
         ExtendConstructor[] all = new ExtendConstructor[]{first, second};
@@ -149,7 +153,7 @@ class ExtendConstructorTest {
 
     @Test
     void supportsLambdaInConstructorBody() throws Exception {
-        ProvideField value = new ProvideField(LambdaConstructorMixin.class.getDeclaredField("value"));
+        ProvideField value = new ProvideField(TestClasses.field(LambdaConstructorMixin.class, "value"));
         ExtendConstructor extend = constructor(LambdaConstructorMixin.class, int.class, ConstructorTarget.class, new ProvideField[]{value});
 
         byte[] transformed = extend.modify(readClassBytes(ConstructorTarget.class));
@@ -161,11 +165,11 @@ class ExtendConstructorTest {
 
     @Test
     void usesExtendMethodFromConstructor() throws Exception {
-        ProvideField value = new ProvideField(HelperConstructorMixin.class.getDeclaredField("value"));
-        ExtendMethod doubled = new ExtendMethod(HelperConstructorMixin.class.getDeclaredMethod("doubled", int.class), ConstructorTarget.class,
+        ProvideField value = new ProvideField(TestClasses.field(HelperConstructorMixin.class, "value"));
+        ExtendMethod doubled = new ExtendMethod(TestClasses.method(HelperConstructorMixin.class, "doubled", int.class), TestClasses.info(ConstructorTarget.class),
                 new ProvideField[]{value}, new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0]);
         doubled.updateMethodMap(new ExtendMethod[]{doubled});
-        ExtendConstructor extend = new ExtendConstructor(HelperConstructorMixin.class.getDeclaredConstructor(int.class), ConstructorTarget.class,
+        ExtendConstructor extend = new ExtendConstructor(TestClasses.constructor(HelperConstructorMixin.class, int.class), TestClasses.info(ConstructorTarget.class),
                 new ProvideField[]{value}, new ProvideMethod[0], new ExtendField[0], new ExtendMethod[]{doubled});
         extend.updateConstructorMap(new ExtendConstructor[]{extend});
 
@@ -178,11 +182,11 @@ class ExtendConstructorTest {
 
     @Test
     void usesExtendFieldFromConstructor() throws Exception {
-        ExtendField counter = new ExtendField(FieldConstructorMixin.class.getDeclaredField("counter"), ConstructorTarget.class);
-        ExtendMethod getter = new ExtendMethod(FieldConstructorMixin.class.getDeclaredMethod("counter"), ConstructorTarget.class,
+        ExtendField counter = new ExtendField(TestClasses.field(FieldConstructorMixin.class, "counter"), TestClasses.info(ConstructorTarget.class));
+        ExtendMethod getter = new ExtendMethod(TestClasses.method(FieldConstructorMixin.class, "counter"), TestClasses.info(ConstructorTarget.class),
                 new ProvideField[0], new ProvideMethod[0], new ExtendField[]{counter}, new ExtendMethod[0]);
         getter.updateMethodMap(new ExtendMethod[]{getter});
-        ExtendConstructor extend = new ExtendConstructor(FieldConstructorMixin.class.getDeclaredConstructor(int.class), ConstructorTarget.class,
+        ExtendConstructor extend = new ExtendConstructor(TestClasses.constructor(FieldConstructorMixin.class, int.class), TestClasses.info(ConstructorTarget.class),
                 new ProvideField[0], new ProvideMethod[0], new ExtendField[]{counter}, new ExtendMethod[]{getter});
         extend.updateConstructorMap(new ExtendConstructor[]{extend});
 
@@ -205,12 +209,12 @@ class ExtendConstructorTest {
 
     @Test
     void rejectsInterfaceAndEnumTargets() throws Exception {
-        java.lang.reflect.Constructor<?> source = ValueConstructorMixin.class.getDeclaredConstructor(int.class);
+        MethodInfo source = TestClasses.constructor(ValueConstructorMixin.class, int.class);
 
-        ExtendConstructor onInterface = new ExtendConstructor(source, ConstructorInterface.class, new ProvideField[0], new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0]);
+        ExtendConstructor onInterface = new ExtendConstructor(source, TestClasses.info(ConstructorInterface.class), new ProvideField[0], new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0]);
         assertThrows(ModifyFormatException.class, () -> onInterface.modify(readClassBytes(ConstructorInterface.class)));
 
-        ExtendConstructor onEnum = new ExtendConstructor(source, ConstructorEnum.class, new ProvideField[0], new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0]);
+        ExtendConstructor onEnum = new ExtendConstructor(source, TestClasses.info(ConstructorEnum.class), new ProvideField[0], new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0]);
         assertThrows(ModifyFormatException.class, () -> onEnum.modify(readClassBytes(ConstructorEnum.class)));
     }
 
@@ -219,7 +223,7 @@ class ExtendConstructorTest {
     }
 
     private static ExtendConstructor constructor(Class<?> mixin, Class<?>[] parameters, Class<?> target, ProvideField[] provideFields) throws Exception {
-        ExtendConstructor extend = new ExtendConstructor(mixin.getDeclaredConstructor(parameters), target, provideFields, new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0]);
+        ExtendConstructor extend = new ExtendConstructor(TestClasses.constructor(mixin, parameters), TestClasses.info(target), provideFields, new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0]);
         extend.updateConstructorMap(new ExtendConstructor[]{extend});
         return extend;
     }

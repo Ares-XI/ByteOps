@@ -1,11 +1,13 @@
 package io.byteops.internal.format.functional.inject.codegen;
 
 import io.byteops.internal.InternalBootManager;
+import io.byteops.internal.asm.AnnotationData;
+import io.byteops.internal.asm.MethodInfo;
+import io.byteops.internal.asm.ParameterInfo;
+import io.byteops.internal.format.ModifyAnnotations;
 import io.byteops.internal.format.functional.inject.InjectionSnippet;
 import io.byteops.internal.format.functional.inject.Injector;
 import io.byteops.internal.util.DescriptorFormat;
-import io.byteops.modify.Arg;
-import io.byteops.modify.Local;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.InsnList;
@@ -22,9 +24,6 @@ import org.objectweb.asm.tree.analysis.BasicValue;
 import org.objectweb.asm.tree.analysis.Frame;
 
 import java.io.PrintStream;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
-import java.lang.reflect.Parameter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -33,15 +32,15 @@ import static org.objectweb.asm.Opcodes.*;
 public final class InjectionEmitter {
     private static final String INJECT_RESULT = "io/byteops/modify/util/InjectResult";
 
-    private final Method method;
-    private final Class<?> targetClass;
+    private final MethodInfo method;
+    private final String targetOwner;
     private final String injectorName;
     private final int baseSlot;
     private final int[] localSlots;
 
     public InjectionEmitter(Injector injector, String injectorName, int baseSlot, int[] localSlots) {
-        this.method = injector.getMethod();
-        this.targetClass = injector.getTargetClass();
+        this.method = injector.methodInfo();
+        this.targetOwner = injector.target() == null ? null : injector.target().internalName();
         this.injectorName = injectorName;
         this.baseSlot = baseSlot;
         this.localSlots = localSlots == null ? new int[0] : localSlots;
@@ -219,42 +218,42 @@ public final class InjectionEmitter {
     private InsnList buildCallCode(MethodNode targetMethod) {
         InsnList callCode = new InsnList();
         boolean targetStatic = (targetMethod.access & ACC_STATIC) != 0;
-        boolean injectorStatic = Modifier.isStatic(method.getModifiers()) || targetStatic;
+        boolean injectorStatic = method.isStatic() || targetStatic;
 
         if (!targetStatic && !injectorStatic) callCode.add(new VarInsnNode(ALOAD, 0));
 
         int base = targetStatic ? 0 : 1;
-        for (Parameter parameter : method.getParameters()) {
-            Arg argument = parameter.getAnnotation(Arg.class);
+        for (ParameterInfo parameter : method.parameters()) {
+            AnnotationData argument = parameter.annotation(ModifyAnnotations.ARG);
             int slot;
             if (argument != null) {
-                slot = DescriptorFormat.getParamIndex(targetMethod, argument.value(), base);
+                slot = DescriptorFormat.getParamIndex(targetMethod, argument.integer("value", -1), base);
             } else {
-                Local local = parameter.getAnnotation(Local.class);
+                AnnotationData local = parameter.annotation(ModifyAnnotations.LOCAL);
                 if (local == null) throw new IllegalStateException("unvalidated injector parameter: " + parameter);
-                slot = localSlots[local.value()];
+                slot = localSlots[local.integer("value", -1)];
             }
-            callCode.add(new VarInsnNode(DescriptorFormat.getLoadOpcode(parameter.getType()), slot));
+            callCode.add(new VarInsnNode(Type.getType(parameter.desc()).getOpcode(ILOAD), slot));
         }
 
         callCode.add(new MethodInsnNode(
                 injectorStatic ? INVOKESTATIC : INVOKEVIRTUAL,
-                targetClass.getName().replace('.', '/'),
+                targetOwner,
                 injectorName,
-                DescriptorFormat.getMethodDescriptor(method),
+                method.desc(),
                 false
         ));
         return callCode;
     }
 
     private void addLocalUpdateLogic(InsnList tryBlock) {
-        for (Parameter parameter : method.getParameters()) {
-            Local local = parameter.getAnnotation(Local.class);
+        for (ParameterInfo parameter : method.parameters()) {
+            AnnotationData local = parameter.annotation(ModifyAnnotations.LOCAL);
             if (local == null) continue;
 
-            int localIndex = local.value();
+            int localIndex = local.integer("value", -1);
             int rawSlot = localSlots[localIndex];
-            Type paramType = Type.getType(parameter.getType());
+            Type paramType = Type.getType(parameter.desc());
             tryBlock.add(new VarInsnNode(ALOAD, baseSlot));
             tryBlock.add(new IntInsnNode(SIPUSH, localIndex));
             tryBlock.add(new MethodInsnNode(INVOKEVIRTUAL, INJECT_RESULT, "hasLocalUpdate", "(I)Z", false));

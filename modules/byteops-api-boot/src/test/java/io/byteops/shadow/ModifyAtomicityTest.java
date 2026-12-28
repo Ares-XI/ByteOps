@@ -3,6 +3,8 @@ package io.byteops.shadow;
 import fixtures.AtomicityOther;
 import fixtures.AtomicityTarget;
 import fixtures.MarkerTargets;
+import io.byteops.internal.asm.ClassInfo;
+import io.byteops.internal.asm.TestClasses;
 import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.format.ModifyClass;
 import io.byteops.internal.format.data.ProvideField;
@@ -87,19 +89,19 @@ class ModifyAtomicityTest {
 
     @Test
     void failingBundleIsRolledBackWithoutPartialChanges() throws Exception {
-        ExtendField first = new ExtendField(BundleAMixin.class.getDeclaredField("first"), AtomicityTarget.class);
-        ModifyClass valid = new ModifyClass(BundleAMixin.class, AtomicityTarget.class,
+        ExtendField first = new ExtendField(TestClasses.field(BundleAMixin.class, "first"), TestClasses.info(AtomicityTarget.class));
+        ModifyClass valid = new ModifyClass(TestClasses.name(BundleAMixin.class), TestClasses.info(AtomicityTarget.class),
                 new ProvideField[0], new ExtendField[]{first}, new ProvideMethod[0],
                 new ExtendMethod[0], new ExtendConstructor[0], new Injector[0], new InterfaceImplementation[0], MarkerModifier.EMPTY);
 
-        ExtendMethod hook = new ExtendMethod(BundleBMixin.class.getDeclaredMethod("bundleBHook"), AtomicityTarget.class,
+        ExtendMethod hook = new ExtendMethod(TestClasses.method(BundleBMixin.class, "bundleBHook"), TestClasses.info(AtomicityTarget.class),
                 new ProvideField[0], new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0]);
-        Injector injector = new Injector(BundleBMixin.class.getDeclaredMethod("onValue"), AtomicityTarget.class,
+        Injector injector = new Injector(TestClasses.method(BundleBMixin.class, "onValue"), TestClasses.info(AtomicityTarget.class),
                 new ProvideField[0], new ExtendField[0], new ProvideMethod[0], new ExtendMethod[0]);
-        ModifyClass broken = new ModifyClass(BundleBMixin.class, AtomicityTarget.class,
+        ModifyClass broken = new ModifyClass(TestClasses.name(BundleBMixin.class), TestClasses.info(AtomicityTarget.class),
                 new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
                 new ExtendMethod[]{hook}, new ExtendConstructor[0], new Injector[]{injector},
-                new InterfaceImplementation[]{new InterfaceImplementation(AtomicityTarget.class, MissingMethods.class)},
+                new InterfaceImplementation[]{new InterfaceImplementation(TestClasses.info(AtomicityTarget.class), TestClasses.info(MissingMethods.class))},
                 MarkerModifier.EMPTY);
 
         installRegistry(valid, broken);
@@ -126,26 +128,26 @@ class ModifyAtomicityTest {
 
     @Test
     void extendFieldReportsForeignTargetInsteadOfSilentlySkipping() throws Exception {
-        ExtendField first = new ExtendField(BundleAMixin.class.getDeclaredField("first"), AtomicityTarget.class);
+        ExtendField first = new ExtendField(TestClasses.field(BundleAMixin.class, "first"), TestClasses.info(AtomicityTarget.class));
         assertThrows(ModifyFormatException.class, () -> first.modify(readClassBytes(AtomicityOther.class)));
     }
 
     @Test
     void extendFieldReportsNameThatAlreadyExistsInTarget() throws Exception {
-        ExtendField conflicting = new ExtendField(ConflictingFieldMixin.class.getDeclaredField("privateField"), MarkerTargets.class);
+        ExtendField conflicting = new ExtendField(TestClasses.field(ConflictingFieldMixin.class, "privateField"), TestClasses.info(MarkerTargets.class));
         assertThrows(ModifyFormatException.class, () -> conflicting.modify(readClassBytes(MarkerTargets.class)));
     }
 
     @Test
     void extendFieldIsIdempotentWhenAlreadyApplied() throws Exception {
-        ExtendField first = new ExtendField(BundleAMixin.class.getDeclaredField("first"), AtomicityTarget.class);
+        ExtendField first = new ExtendField(TestClasses.field(BundleAMixin.class, "first"), TestClasses.info(AtomicityTarget.class));
         byte[] once = first.modify(readClassBytes(AtomicityTarget.class));
         assertSame(once, first.modify(once));
     }
 
     @Test
     void extendMethodReportsDuplicateInsteadOfSilentlySkipping() throws Exception {
-        ExtendMethod hook = new ExtendMethod(BundleBMixin.class.getDeclaredMethod("bundleBHook"), AtomicityTarget.class,
+        ExtendMethod hook = new ExtendMethod(TestClasses.method(BundleBMixin.class, "bundleBHook"), TestClasses.info(AtomicityTarget.class),
                 new ProvideField[0], new ProvideMethod[0], new ExtendField[0], new ExtendMethod[0]);
         hook.updateMethodMap(new ExtendMethod[]{hook});
         byte[] once = hook.modify(readClassBytes(AtomicityTarget.class));
@@ -154,7 +156,7 @@ class ModifyAtomicityTest {
 
     @Test
     void interfaceImplementationReportsMissingMethods() throws Exception {
-        InterfaceImplementation implementation = new InterfaceImplementation(AtomicityTarget.class, MissingMethods.class);
+        InterfaceImplementation implementation = new InterfaceImplementation(TestClasses.info(AtomicityTarget.class), TestClasses.info(MissingMethods.class));
         assertThrows(ModifyFormatException.class, () -> implementation.modify(readClassBytes(AtomicityTarget.class)));
     }
 

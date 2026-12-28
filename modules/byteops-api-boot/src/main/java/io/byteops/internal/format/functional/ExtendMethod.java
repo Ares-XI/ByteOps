@@ -1,28 +1,28 @@
 package io.byteops.internal.format.functional;
 
+import io.byteops.internal.asm.ClassInfo;
+import io.byteops.internal.asm.MethodInfo;
 import io.byteops.internal.format.FunctionalModifier;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
 import io.byteops.internal.format.marker.MarkerFlags;
 import org.jetbrains.annotations.ApiStatus;
 
-import java.lang.reflect.Method;
-
 @ApiStatus.Internal
 public final class ExtendMethod implements FunctionalModifier {
-    private final Method method;
+    private final MethodInfo method;
     private final ExtendMethodProcessor processor;
 
-    public ExtendMethod(Method method, Class<?> targetClass, ProvideField[] provideFields, ProvideMethod[] provideMethods, ExtendField[] extendFields, ExtendMethod[] extendMethods) {
+    public ExtendMethod(MethodInfo method, ClassInfo targetClass, ProvideField[] provideFields, ProvideMethod[] provideMethods, ExtendField[] extendFields, ExtendMethod[] extendMethods) {
         this(method, targetClass, provideFields, provideMethods, extendFields, extendMethods, MarkerFlags.EMPTY);
     }
 
-    public ExtendMethod(Method method, Class<?> targetClass, ProvideField[] provideFields, ProvideMethod[] provideMethods, ExtendField[] extendFields, ExtendMethod[] extendMethods, MarkerFlags markers) {
+    public ExtendMethod(MethodInfo method, ClassInfo targetClass, ProvideField[] provideFields, ProvideMethod[] provideMethods, ExtendField[] extendFields, ExtendMethod[] extendMethods, MarkerFlags markers) {
         this.method = method;
         this.processor = new ExtendMethodProcessor(method, targetClass, provideFields, extendFields, provideMethods, markers);
     }
 
-    public Method getMethod() {
+    public MethodInfo methodInfo() {
         return method;
     }
 

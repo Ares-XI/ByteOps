@@ -1,6 +1,10 @@
 package io.byteops.internal.format.functional.inject;
 
+import io.byteops.internal.asm.ClassInfo;
+import io.byteops.internal.asm.MethodInfo;
+import io.byteops.internal.asm.TestClasses;
 import io.byteops.internal.exceptions.ModifyFormatException;
+import io.byteops.internal.format.ModifyAnnotations;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
 import io.byteops.internal.format.functional.ExtendField;
@@ -76,9 +80,9 @@ class InjectionEngineTest {
 
     @Test
     void appliesAllInjectionPointTypesAndHonorsPriority() throws Exception {
-        ExtendField trace = new ExtendField(Mixin.class.getDeclaredField("trace"), Target.class);
+        ExtendField trace = new ExtendField(TestClasses.field(Mixin.class, "trace"), TestClasses.info(Target.class));
         byte[] targetBytes = trace.modify(readClassBytes(Target.class));
-        List<Injector> injectors = injectorsOf(Mixin.class, Target.class, trace);
+        List<Injector> injectors = injectorsOf(Mixin.class, TestClasses.info(Target.class), trace);
         byte[] transformed = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
 
         Class<?> target = new ChildLoader(transformed).loadClass(Target.class.getName());
@@ -97,9 +101,9 @@ class InjectionEngineTest {
 
     @Test
     void sameInjectorListCanBeAppliedTwice() throws Exception {
-        ExtendField trace = new ExtendField(Mixin.class.getDeclaredField("trace"), Target.class);
+        ExtendField trace = new ExtendField(TestClasses.field(Mixin.class, "trace"), TestClasses.info(Target.class));
         byte[] targetBytes = trace.modify(readClassBytes(Target.class));
-        List<Injector> injectors = injectorsOf(Mixin.class, Target.class, trace);
+        List<Injector> injectors = injectorsOf(Mixin.class, TestClasses.info(Target.class), trace);
 
         byte[] first = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
         byte[] second = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
@@ -113,8 +117,8 @@ class InjectionEngineTest {
     @Test
     void failedInjectorIsSkippedWithoutThrowing() throws Exception {
         byte[] original = readClassBytes(Target.class);
-        Method badMethod = BadMixin.class.getDeclaredMethod("bad");
-        Injector injector = new Injector(badMethod, Target.class,
+        MethodInfo badMethod = TestClasses.method(BadMixin.class, "bad");
+        Injector injector = new Injector(badMethod, TestClasses.info(Target.class),
                 new ProvideField[0], new ExtendField[0], new ProvideMethod[0],
                 new ExtendMethod[0]);
 
@@ -126,7 +130,7 @@ class InjectionEngineTest {
 
     @Test
     void extendFieldIsIdempotent() throws Exception {
-        ExtendField trace = new ExtendField(Mixin.class.getDeclaredField("trace"), Target.class);
+        ExtendField trace = new ExtendField(TestClasses.field(Mixin.class, "trace"), TestClasses.info(Target.class));
         byte[] once = trace.modify(readClassBytes(Target.class));
         byte[] twice = trace.modify(once);
         assertSame(once, twice);
@@ -134,11 +138,11 @@ class InjectionEngineTest {
 
     @Test
     void extendMethodIsAddedToTarget() throws Exception {
-        ExtendField trace = new ExtendField(Mixin.class.getDeclaredField("trace"), Target.class);
+        ExtendField trace = new ExtendField(TestClasses.field(Mixin.class, "trace"), TestClasses.info(Target.class));
         byte[] targetBytes = trace.modify(readClassBytes(Target.class));
 
-        Method method = Mixin.class.getDeclaredMethod("extended", int.class);
-        ExtendMethod extended = new ExtendMethod(method, Target.class,
+        MethodInfo method = TestClasses.method(Mixin.class, "extended", int.class);
+        ExtendMethod extended = new ExtendMethod(method, TestClasses.info(Target.class),
                 new ProvideField[0], new ProvideMethod[0], new ExtendField[]{trace}, new ExtendMethod[0]);
         extended.updateMethodMap(new ExtendMethod[]{extended});
         byte[] transformed = extended.modify(targetBytes);
@@ -151,7 +155,7 @@ class InjectionEngineTest {
     @Test
     void interfaceIsAddedOnlyWhenImplemented() throws Exception {
         byte[] targetBytes = readClassBytes(Target.class);
-        InterfaceImplementation implementation = new InterfaceImplementation(Target.class, Runnable.class);
+        InterfaceImplementation implementation = new InterfaceImplementation(TestClasses.info(Target.class), TestClasses.info(Runnable.class));
         byte[] transformed = implementation.modify(targetBytes);
 
         ClassNode node = new ClassNode();
@@ -164,16 +168,16 @@ class InjectionEngineTest {
 
     @Test
     void missingInterfaceImplementationIsRejected() throws Exception {
-        InterfaceImplementation implementation = new InterfaceImplementation(Target.class, MissingInterface.class);
+        InterfaceImplementation implementation = new InterfaceImplementation(TestClasses.info(Target.class), TestClasses.info(MissingInterface.class));
         byte[] original = readClassBytes(Target.class);
         assertThrows(ModifyFormatException.class, () -> implementation.modify(original));
     }
 
     @Test
     void constructorHeadInjectionWorksWithoutArguments() throws Exception {
-        ExtendField hits = new ExtendField(ConstructorMixin.class.getDeclaredField("constructorHits"), Target.class);
+        ExtendField hits = new ExtendField(TestClasses.field(ConstructorMixin.class, "constructorHits"), TestClasses.info(Target.class));
         byte[] targetBytes = hits.modify(readClassBytes(Target.class));
-        List<Injector> injectors = injectorsOf(ConstructorMixin.class, Target.class, hits);
+        List<Injector> injectors = injectorsOf(ConstructorMixin.class, TestClasses.info(Target.class), hits);
         byte[] transformed = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
 
         Class<?> target = new ChildLoader(transformed).loadClass(Target.class.getName());
@@ -187,9 +191,9 @@ class InjectionEngineTest {
 
     @Test
     void constructorHeadInjectionReceivesArg() throws Exception {
-        ExtendField seen = new ExtendField(ConstructorArgMixin.class.getDeclaredField("minXSeen"), Target.class);
+        ExtendField seen = new ExtendField(TestClasses.field(ConstructorArgMixin.class, "minXSeen"), TestClasses.info(Target.class));
         byte[] targetBytes = seen.modify(readClassBytes(Target.class));
-        List<Injector> injectors = injectorsOf(ConstructorArgMixin.class, Target.class, seen);
+        List<Injector> injectors = injectorsOf(ConstructorArgMixin.class, TestClasses.info(Target.class), seen);
         byte[] transformed = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
 
         Class<?> target = new ChildLoader(transformed).loadClass(Target.class.getName());
@@ -203,9 +207,9 @@ class InjectionEngineTest {
 
     @Test
     void staticFloorInjectionWorks() throws Exception {
-        ExtendField hits = new ExtendField(StaticMixin.class.getDeclaredField("floorHits"), Target.class);
+        ExtendField hits = new ExtendField(TestClasses.field(StaticMixin.class, "floorHits"), TestClasses.info(Target.class));
         byte[] targetBytes = hits.modify(readClassBytes(Target.class));
-        List<Injector> injectors = injectorsOf(StaticMixin.class, Target.class, hits);
+        List<Injector> injectors = injectorsOf(StaticMixin.class, TestClasses.info(Target.class), hits);
         byte[] transformed = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
 
         Class<?> target = new ChildLoader(transformed).loadClass(Target.class.getName());
@@ -217,13 +221,13 @@ class InjectionEngineTest {
 
     @Test
     void injectorKeepsItsAnchorWhenEarlierInjectorInsertsCode() throws Exception {
-        ExtendField laddHits = new ExtendField(WidenMixin.class.getDeclaredField("laddHits"), Target.class);
-        ExtendField conversionHits = new ExtendField(WidenMixin.class.getDeclaredField("conversionHits"), Target.class);
+        ExtendField laddHits = new ExtendField(TestClasses.field(WidenMixin.class, "laddHits"), TestClasses.info(Target.class));
+        ExtendField conversionHits = new ExtendField(TestClasses.field(WidenMixin.class, "conversionHits"), TestClasses.info(Target.class));
         byte[] targetBytes = laddHits.modify(readClassBytes(Target.class));
         targetBytes = conversionHits.modify(targetBytes);
         List<Injector> injectors = new ArrayList<>();
-        injectors.add(injectorOf(WidenMixin.class.getDeclaredMethod("onAdd"), laddHits, conversionHits));
-        injectors.add(injectorOf(WidenMixin.class.getDeclaredMethod("onConversion"), laddHits, conversionHits));
+        injectors.add(injectorOf(TestClasses.method(WidenMixin.class, "onAdd"), laddHits, conversionHits));
+        injectors.add(injectorOf(TestClasses.method(WidenMixin.class, "onConversion"), laddHits, conversionHits));
         byte[] transformed = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
 
         Class<?> target = new ChildLoader(transformed).loadClass(Target.class.getName());
@@ -236,10 +240,10 @@ class InjectionEngineTest {
 
     @Test
     void argAndLocalArePassedInDescriptorOrder() throws Exception {
-        ExtendField mixedSum = new ExtendField(SignatureMixin.class.getDeclaredField("mixedSum"), Target.class);
+        ExtendField mixedSum = new ExtendField(TestClasses.field(SignatureMixin.class, "mixedSum"), TestClasses.info(Target.class));
         byte[] targetBytes = mixedSum.modify(readClassBytes(Target.class));
         List<Injector> injectors = new ArrayList<>();
-        injectors.add(injectorOf(SignatureMixin.class.getDeclaredMethod("ordered", int.class, int.class, long.class), mixedSum));
+        injectors.add(injectorOf(TestClasses.method(SignatureMixin.class, "ordered", int.class, int.class, long.class), mixedSum));
         byte[] transformed = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
 
         Class<?> target = new ChildLoader(transformed).loadClass(Target.class.getName());
@@ -251,44 +255,44 @@ class InjectionEngineTest {
 
     @Test
     void injectorParameterWithoutAnnotationIsRejected() throws Exception {
-        assertRejected(SignatureMixin.class.getDeclaredMethod("unannotated", int.class, int.class));
+        assertRejected(TestClasses.method(SignatureMixin.class, "unannotated", int.class, int.class));
     }
 
     @Test
     void argTypeMismatchIsRejected() throws Exception {
-        assertRejected(SignatureMixin.class.getDeclaredMethod("argTypeMismatch", long.class));
+        assertRejected(TestClasses.method(SignatureMixin.class, "argTypeMismatch", long.class));
     }
 
     @Test
     void argOutOfBoundsIsRejected() throws Exception {
-        assertRejected(SignatureMixin.class.getDeclaredMethod("argOutOfBounds", int.class));
+        assertRejected(TestClasses.method(SignatureMixin.class, "argOutOfBounds", int.class));
     }
 
     @Test
     void localTypeMismatchIsRejected() throws Exception {
-        assertRejected(SignatureMixin.class.getDeclaredMethod("localTypeMismatch", long.class));
+        assertRejected(TestClasses.method(SignatureMixin.class, "localTypeMismatch", long.class));
     }
 
     @Test
     void localOutOfBoundsIsRejected() throws Exception {
-        assertRejected(SignatureMixin.class.getDeclaredMethod("localOutOfBounds", int.class));
+        assertRejected(TestClasses.method(SignatureMixin.class, "localOutOfBounds", int.class));
     }
 
     @Test
     void localBeforeAssignmentIsRejected() throws Exception {
-        assertRejected(HeadLocalMixin.class.getDeclaredMethod("onHead", int.class));
+        assertRejected(TestClasses.method(HeadLocalMixin.class, "onHead", int.class));
     }
 
     @Test
     void localWithoutDebugInfoIsRejected() throws Exception {
         byte[] original = stripLocalVariables(readClassBytes(Target.class));
         List<Injector> injectors = new ArrayList<>();
-        injectors.add(injectorOf(SignatureMixin.class.getDeclaredMethod("ordered", int.class, int.class, long.class)));
+        injectors.add(injectorOf(TestClasses.method(SignatureMixin.class, "ordered", int.class, int.class, long.class)));
         byte[] result = InjectionEngine.apply(original, injectors, Target.class.getClassLoader());
         assertArrayEquals(original, result);
     }
 
-    private static void assertRejected(Method method) throws Exception {
+    private static void assertRejected(MethodInfo method) throws Exception {
         byte[] original = readClassBytes(Target.class);
         List<Injector> injectors = new ArrayList<>();
         injectors.add(injectorOf(method));
@@ -305,8 +309,8 @@ class InjectionEngineTest {
         return writer.toByteArray();
     }
 
-    private static Injector injectorOf(Method method, ExtendField... extendFields) {
-        return new Injector(method, Target.class,
+    private static Injector injectorOf(MethodInfo method, ExtendField... extendFields) {
+        return new Injector(method, TestClasses.info(Target.class),
                 new ProvideField[0], extendFields, new ProvideMethod[0],
                 new ExtendMethod[0]);
     }
@@ -330,10 +334,10 @@ class InjectionEngineTest {
         throw new AssertionError("generated field not found: " + prefix);
     }
 
-    private static List<Injector> injectorsOf(Class<?> mixin, Class<?> target, ExtendField... extendFields) throws Exception {
+    private static List<Injector> injectorsOf(Class<?> mixin, ClassInfo target, ExtendField... extendFields) throws Exception {
         List<Injector> injectors = new ArrayList<>();
-        for (Method method : mixin.getDeclaredMethods()) {
-            if (!method.isAnnotationPresent(Inject.class)) continue;
+        for (MethodInfo method : TestClasses.info(mixin).methods()) {
+            if (!method.hasAnnotation(ModifyAnnotations.INJECT)) continue;
             injectors.add(new Injector(method, target,
                     new ProvideField[0], extendFields, new ProvideMethod[0],
                     new ExtendMethod[0]));

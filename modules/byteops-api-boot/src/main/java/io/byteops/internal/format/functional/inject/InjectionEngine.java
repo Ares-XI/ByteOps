@@ -3,8 +3,6 @@ package io.byteops.internal.format.functional.inject;
 import io.byteops.internal.InternalBootManager;
 import io.byteops.internal.format.functional.inject.codegen.InjectionEmitter;
 import io.byteops.internal.format.functional.inject.codegen.MethodFrameAnalyzer;
-import io.byteops.internal.util.DescriptorFormat;
-import io.byteops.modify.util.MethodReference;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -111,7 +109,7 @@ public final class InjectionEngine {
                 InjectionEmitter emitter = new InjectionEmitter(prepared.injector, injectorNames.get(prepared), prepared.baseSlot, prepared.localSlots);
                 InjectionSnippet snippet = prepared.pointStrategy.build(emitter, targetMethod, entry.getKey(), frames);
                 if (snippet == null) {
-                    log("skipping injector " + prepared.injector.getMethod() + " at " + entry.getKey(), null);
+                    log("skipping injector " + prepared.injector.methodInfo() + " at " + entry.getKey(), null);
                     continue;
                 }
                 combined.add(snippet.instructions);
@@ -140,8 +138,8 @@ public final class InjectionEngine {
     }
 
     private static String injectorKey(Injector injector) {
-        MethodReference reference = injector.getAnnotation().method();
-        return reference.method() + ":" + DescriptorFormat.getMethodDescriptor(reference);
+        InjectData data = injector.injectData();
+        return data.method() + ":" + data.descriptor();
     }
 
     private static void stripFrames(ClassNode classNode) {

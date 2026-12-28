@@ -1,4 +1,4 @@
- package io.byteops.internal.util.visitor;
+package io.byteops.internal.util.visitor;
 
 import org.jetbrains.annotations.ApiStatus;
 import org.objectweb.asm.*;
@@ -6,7 +6,6 @@ import org.objectweb.asm.tree.*;
 
 import io.byteops.internal.util.MemberMapping;
 
-import java.lang.reflect.Method;
 import java.util.*;
 
 @ApiStatus.Internal
@@ -27,10 +26,10 @@ public final class InjectMethodVisitor extends MethodVisitor {
     public int maxLocals;
     public int maxStack;
 
-    public InjectMethodVisitor(Method method, Class<?> targetClass, Map<String, MemberMapping> fieldMap, Map<String, MemberMapping> methodMap) {
+    public InjectMethodVisitor(String modifyOwnerInternalName, String targetOwnerInternalName, Map<String, MemberMapping> fieldMap, Map<String, MemberMapping> methodMap) {
         super(Opcodes.ASM9);
-        this.targetName = targetClass.getName().replace('.', '/');
-        this.modifyName = method.getDeclaringClass().getName().replace('.', '/');
+        this.targetName = targetOwnerInternalName;
+        this.modifyName = modifyOwnerInternalName;
         this.fieldMap = fieldMap;
         this.methodMap = methodMap;
     }

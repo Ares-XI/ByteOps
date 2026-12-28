@@ -117,6 +117,11 @@ If you don't know the value of the config name parameter at startup, use the con
 - annotated to ABSTRACT class(if you annotate it into a class or interface it will cause `ModifyFormatExepion` in runtime)
 - contain class reference which will be modified.
 
+**Bytecode parsing:** `@Modify` classes are read from their class files with ASM, never loaded: the parser
+takes annotations, markers, members and the target metadata from bytes, so the static initializer of a modify
+class does not run and the target class does not have to be on the class path while parsing. Validation
+errors (`@Provide`/`@Extend`/`@Constructor`) are reported per member and only that member is skipped.
+
 **Atomicity:** all changes of one `@Modify` class are applied as a unit. If an `@Extend` field,
 an `@Extend` method or an interface implementation cannot be applied, every change of this class is
 rolled back and its `@Inject` methods are not used, while `@Modify` classes of the same target that
