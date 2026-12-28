@@ -51,10 +51,18 @@ class ShadowCacheRegistryTest {
     }
 
     @Test
-    void provideMethodIgnoresAbstractOfTheDeclaration() {
-        // A body-less declaration of an abstract modify class is compiled as abstract, but @Provide only maps
-        // the member reference, so the abstract flag of the source is not compared.
-        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideMethod(method(AbstractMembers.class, "packageMethod"), MarkerTargets.class));
+    void provideMethodAbstractDeclarationIsNotEquivalent() {
+        // `@Provide public Vector add(Vector v) { ... }` and `@Provide public abstract Vector add(Vector v);`
+        // are not the same declaration: the compiler marks a body-less method as abstract, and the abstract flag
+        // is compared like any other modifier.
+        ModifyFormatException error = assertThrows(ModifyFormatException.class,
+                () -> ShadowCacheRegistry.validateProvideMethod(method(AbstractMembers.class, "packageMethod"), MarkerTargets.class));
+        assertTrue(error.getMessage().contains("declared abstract"), error.getMessage());
+    }
+
+    @Test
+    void provideMethodConcreteDeclarationMatchesTarget() {
+        assertDoesNotThrow(() -> ShadowCacheRegistry.validateProvideMethod(method(ProvidedMembers.class, "packageMethod"), MarkerTargets.class));
     }
 
     @Test
@@ -142,6 +150,10 @@ class ShadowCacheRegistryTest {
         protected int protectedField;
 
         private int privateMethod() {
+            return 0;
+        }
+
+        int packageMethod() {
             return 0;
         }
     }

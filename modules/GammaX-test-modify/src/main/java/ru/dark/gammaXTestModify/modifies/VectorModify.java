@@ -19,7 +19,10 @@ public abstract class VectorModify implements VectorAccessor {
     @Extend private final String name_903e8i2193u20193u02918;
     @Extend public double myCustomValue_903e8i2193u20193u02918;
 
-    @Provide public abstract Vector add(@NotNull Vector vec);
+    @Provide
+    public Vector add(@NotNull Vector vec) {
+        return null;
+    }
 
     @Extend
     @Override

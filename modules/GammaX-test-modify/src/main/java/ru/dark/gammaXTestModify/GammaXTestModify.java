@@ -29,6 +29,7 @@ public final class GammaXTestModify extends JavaPlugin {
             } catch (NoSuchMethodException | InvocationTargetException | InstantiationException | IllegalAccessException ignored) {
                 System.out.println("Ошибка конструктор не найден");
             }
+            return;
         }
         System.out.println("not casted");
         System.out.println("fields:");

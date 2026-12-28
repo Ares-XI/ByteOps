@@ -150,7 +150,7 @@ public abstract class CalculatorMod {
 
 [`@Provide`](src/main/java/io/byteops/modify/Provide.java) allows you to get a field/method from the target class for work with that field/method.
 Field modifiers in target class must equal modifiers in [`@Modify`](#modify) class with `@Provide`. Method signatures, and modifiers in target class should also equal in [`@Modify`](#modify) class with `@Provide`. The declaration repeats the target member as it is written, before markers: `@Visible` / `@Mutable` widen the target later, while the class is transformed.
-A `@Provide` method declared without a body in an abstract modify class is compiled as `abstract`; that `abstract` flag is not compared, because `@Provide` only maps the member reference and never copies the body into the target.
+A `@Provide` method declared without a body in an abstract modify class is compiled as `abstract`, and `abstract` is compared like any other modifier: `@Provide public Vector add(Vector vec) { return null; }` and `@Provide public abstract Vector add(Vector vec);` are **not** the same declaration. Give the declaration a body to match a concrete target method — the body is never copied into the target, `@Provide` only maps the member reference.
 
 > **Note.** If the target member is not found, or its type/modifiers do not match, `ModifyFormatException` is printed while parsing and this `@Provide` member is skipped; the rest of the `@Modify` class is still applied.
 

@@ -472,16 +472,15 @@ final class ShadowCacheRegistry extends DataCacheRegistry {
             }
         }
         if (!target.getReturnType().equals(source.getReturnType())) throw new ModifyFormatException("@Provide method return type mismatch: " + source.getName());
-        int mask = Modifier.PUBLIC | Modifier.PRIVATE | Modifier.PROTECTED | Modifier.STATIC | Modifier.FINAL | Modifier.NATIVE | Modifier.SYNCHRONIZED;
+        int mask = Modifier.PUBLIC | Modifier.PRIVATE | Modifier.PROTECTED | Modifier.STATIC | Modifier.FINAL | Modifier.ABSTRACT | Modifier.NATIVE | Modifier.SYNCHRONIZED;
         compareProvideModifiers("@Provide method", source.getName(), source.getModifiers() & mask, target.getModifiers() & mask);
     }
 
     /**
      * The {@code @Provide} declaration repeats the target member as it is declared: markers
      * ({@code @Visible}, {@code @Mutable}) relax the target afterwards, while the transform runs, so they never
-     * take part in this check. {@code ACC_ABSTRACT} is not compared either: the compiler marks a body-less
-     * declaration of an abstract modify class as abstract, but {@code @Provide} only maps the member reference
-     * and never copies the body into the target.
+     * take part in this check. A body-less declaration is compiled as {@code abstract}, so it does not match a
+     * concrete target member: give the declaration a body (the body is never copied into the target).
      */
     private static void compareProvideModifiers(String kind, String name, int sourceModifiers, int targetModifiers) {
         if (sourceModifiers == targetModifiers) return;
