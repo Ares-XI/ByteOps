@@ -16,10 +16,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Class metadata is read from class bytes: annotations of the class, fields, methods and parameters, the
- * hierarchy lookups and the access flags - without reflection on the parsed class.
- */
 class ClassInfoReaderTest {
     private static final String MODIFY = "Lio/byteops/modify/Modify;";
     private static final String VISIBLE = "Lio/byteops/modify/Visible;";

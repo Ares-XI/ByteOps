@@ -48,12 +48,10 @@ public final class ModifyClass {
         this.markers = markers == null ? MarkerModifier.EMPTY : markers;
     }
 
-    /** Internal name of the {@code @Modify} class, e.g. {@code ru/dark/VectorModify}. */
     public String getModifyClassName() {
         return modifyClassName;
     }
 
-    /** Metadata of the target class, parsed from bytecode. */
     public ClassInfo getTarget() {
         return target;
     }

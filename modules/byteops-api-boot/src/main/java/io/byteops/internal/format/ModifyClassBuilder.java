@@ -29,14 +29,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
-/**
- * Builds a {@link ModifyClass} out of the metadata of a {@code @Modify} class: it reads annotations, markers,
- * members and their relations with the target from bytecode only. The {@code @Modify} class itself is never
- * loaded, so its static initializer does not run and the target does not have to be on the class path.
- *
- * <p>Errors are reported one by one and only the offending element is skipped, exactly like the parser did
- * before: the caller decides where the report goes.
- */
 @ApiStatus.Internal
 public final class ModifyClassBuilder {
     public interface ErrorReporter {

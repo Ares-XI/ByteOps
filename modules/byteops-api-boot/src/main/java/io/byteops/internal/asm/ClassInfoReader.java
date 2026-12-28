@@ -17,10 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-/**
- * Builds {@link ClassInfo} from raw class bytes. Never loads the class, never runs its static initializer:
- * only the class header, the declared members and their annotations are read.
- */
 @ApiStatus.Internal
 public final class ClassInfoReader {
     private static final int READ_FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;

@@ -25,11 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * The {@code @Modify} class is parsed from bytecode only: its static initializer never runs, and every
- * annotation, marker and member check works from {@code ClassInfo}. Invalid elements are reported one by one
- * and only the offending member is skipped.
- */
 class ModifyClassBuilderTest {
     private static final ClassInfo TARGETS = TestClasses.info(MarkerTargets.class);
 

@@ -12,10 +12,6 @@ import io.byteops.modify.util.At;
 import io.byteops.modify.util.InjectResult;
 import io.byteops.modify.util.MethodReference;
 
-/**
- * Fixture for ASM parsing tests: carries annotations on the class, fields, methods and parameters.
- * It is never transformed, only read from its class file.
- */
 @Modify(MarkerTargets.class)
 @Visible
 public abstract class ParserMixin extends MarkerTargets {

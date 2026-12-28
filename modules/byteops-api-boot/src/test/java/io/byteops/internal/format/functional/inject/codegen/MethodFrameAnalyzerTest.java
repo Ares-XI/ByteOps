@@ -18,11 +18,6 @@ import static org.objectweb.asm.Opcodes.NOP;
 
 class MethodFrameAnalyzerTest {
 
-    /**
-     * Injectors share one analyzer instance per target method, but they insert code
-     * while the remaining injectors are still being emitted. Frame lookup must not
-     * depend on the current position of an instruction inside the live InsnList.
-     */
     @Test
     void frameOfInstructionSurvivesInsertionsBeforeIt() throws Exception {
         MethodNode method = new MethodNode(ACC_PUBLIC | ACC_STATIC, "add", "(II)I", null, null);

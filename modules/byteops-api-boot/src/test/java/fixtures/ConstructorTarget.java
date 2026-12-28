@@ -1,8 +1,5 @@
 package fixtures;
 
-/**
- * Target for constructor tests: hidden constructors and a private field.
- */
 public class ConstructorTarget {
     private int value;
 

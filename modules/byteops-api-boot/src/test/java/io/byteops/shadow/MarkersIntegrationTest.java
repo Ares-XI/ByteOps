@@ -53,11 +53,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * End-to-end check of the marker pipeline: {@code @Visible} and {@code @Mutable} change the access
- * flags of the target class, of the members added by {@code @Extend} and of the members referenced
- * by {@code @Provide}; a marker that cannot be applied rolls the whole {@code @Modify} class back.
- */
 class MarkersIntegrationTest {
     private static final MarkerFlags MUTABLE = new MarkerFlags(0, Opcodes.ACC_FINAL);
     private static final MarkerFlags VISIBLE = new MarkerFlags(Opcodes.ACC_PUBLIC, Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED);

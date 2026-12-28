@@ -1,8 +1,5 @@
 package fixtures;
 
-/**
- * Target for marker tests: final, private, protected, package-private and plain members.
- */
 public class MarkerTargets {
     private static final int CONSTANT = 42;
 

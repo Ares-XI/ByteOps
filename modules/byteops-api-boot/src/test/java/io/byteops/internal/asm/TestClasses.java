@@ -6,16 +6,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.List;
 
-/**
- * Test helper: reads metadata of already compiled fixtures straight from their class files, without loading
- * anything that is not loaded already and without using reflection on the fixture members.
- */
 public final class TestClasses {
     public static ClassInfo info(Class<?> type) {
         return ClassInfoReader.read(bytes(type));
     }
 
-    /** Internal name of the class, the form {@link ClassInfo} objects use. */
     public static String name(Class<?> type) {
         return type.getName().replace('.', '/');
     }
@@ -84,6 +79,5 @@ public final class TestClasses {
         }
     }
 
-    /** Names of the annotations attached to the element, for compact assertions. */
     private TestClasses() {}
 }

@@ -9,14 +9,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Member lookups over {@link ClassInfo} that mirror the reflective ones used before:
- * {@code getDeclaredField} / {@code getField} and {@code getDeclaredMethod} / {@code getMethod}.
- * The hierarchy is walked through class bytes only, so no class is loaded.
- */
 @ApiStatus.Internal
 public final class MemberLookup {
-    /** Resolves the metadata of a class by its internal name; returns {@code null} when bytes are unavailable. */
     public interface Resolver {
         ClassInfo resolve(String internalName);
     }
@@ -26,7 +20,6 @@ public final class MemberLookup {
         return owner.field(name);
     }
 
-    /** Mirrors {@code Class.getField}: public field declared in the class, its superclasses or its interfaces. */
     public static FieldInfo findField(ClassInfo owner, String name, Resolver resolver) {
         if (owner == null || name == null) return null;
         for (ClassInfo current : hierarchy(owner, resolver)) {
@@ -45,10 +38,6 @@ public final class MemberLookup {
         return findDeclaredMethod(owner, "<init>", desc);
     }
 
-    /**
-     * Mirrors {@code Class.getDeclaredMethod(name, parameterTypes)}: the return type is not part of the lookup,
-     * so the candidate is matched by name and parameter descriptors only.
-     */
     public static MethodInfo findDeclaredMethodByParameters(ClassInfo owner, String name, String descriptor) {
         if (owner == null || name == null || descriptor == null) return null;
         for (MethodInfo method : owner.methods()) {
@@ -58,7 +47,6 @@ public final class MemberLookup {
         return null;
     }
 
-    /** Mirrors {@code Class.getMethod(name, parameterTypes)}: public method in the class hierarchy. */
     public static MethodInfo findMethodByParameters(ClassInfo owner, String name, String descriptor, Resolver resolver) {
         if (owner == null || name == null || descriptor == null) return null;
         for (ClassInfo current : hierarchy(owner, resolver)) {
@@ -71,7 +59,6 @@ public final class MemberLookup {
         return null;
     }
 
-    /** Mirrors {@code Class.getMethod}: public method declared in the class, its superclasses or its interfaces. */
     public static MethodInfo findMethod(ClassInfo owner, String name, String desc, Resolver resolver) {
         if (owner == null || name == null || desc == null) return null;
         for (ClassInfo current : hierarchy(owner, resolver)) {
@@ -81,10 +68,6 @@ public final class MemberLookup {
         return null;
     }
 
-    /**
-     * Mirrors {@code Class.isAssignableFrom} for interfaces: {@code true} when the type itself or one of its
-     * superclasses/superinterfaces is the given interface.
-     */
     public static boolean implementsInterface(ClassInfo type, String interfaceInternalName, Resolver resolver) {
         if (type == null || interfaceInternalName == null) return false;
         for (ClassInfo current : hierarchy(type, resolver)) {
@@ -93,10 +76,6 @@ public final class MemberLookup {
         return false;
     }
 
-    /**
-     * Walks the type, its superclass chain and then its interfaces (breadth-first, each class visited once).
-     * Classes whose bytes are unavailable are skipped instead of failing the lookup.
-     */
     public static Iterable<ClassInfo> hierarchy(ClassInfo owner, Resolver resolver) {
         List<ClassInfo> result = new ArrayList<>();
         if (owner == null) return result;

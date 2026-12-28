@@ -24,10 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * The class parser reads metadata from bytes only: classes registered in the jar class loader first, then
- * system resources (JDK classes) - nothing is loaded.
- */
 class ShadowClassParserTest {
     @BeforeAll
     static void installParser() {

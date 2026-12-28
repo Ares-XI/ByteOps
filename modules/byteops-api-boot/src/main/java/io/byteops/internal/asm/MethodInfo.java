@@ -10,10 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Method or constructor read from bytecode. Constructors are the methods named {@code <init>}.
- * Replaces {@link java.lang.reflect.Method} / {@link java.lang.reflect.Constructor} in the modify pipeline.
- */
 @ApiStatus.Internal
 public final class MethodInfo implements Annotated {
     private final String owner;

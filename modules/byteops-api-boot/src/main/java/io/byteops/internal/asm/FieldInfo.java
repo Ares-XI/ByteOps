@@ -7,10 +7,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Field read from bytecode. Replaces {@link java.lang.reflect.Field} in the modify pipeline: the parser only
- * needs the declaring class, the name, the descriptor and the access flags.
- */
 @ApiStatus.Internal
 public final class FieldInfo implements Annotated {
     private final String owner;

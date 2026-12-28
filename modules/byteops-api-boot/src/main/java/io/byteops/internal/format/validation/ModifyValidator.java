@@ -11,15 +11,6 @@ import org.objectweb.asm.Opcodes;
 
 import java.lang.reflect.Modifier;
 
-/**
- * Checks {@code @Provide}, {@code @Extend} and {@code @Constructor} declarations against the target class.
- * Both sides come from bytecode ({@link ClassInfo}), so validation never loads the modify class or the target;
- * the class hierarchy is walked through the {@link AsmClassParser} the same way reflection used to walk it.
- *
- * <p>{@code @Provide} repeats the target member as it is declared: markers ({@code @Visible}, {@code @Mutable})
- * relax the target afterwards, while the transform runs, so they never take part in the check. A body-less
- * declaration is compiled as {@code abstract}, so it does not match a concrete target member.
- */
 @ApiStatus.Internal
 public final class ModifyValidator {
     private static final int FIELD_MASK = Opcodes.ACC_PUBLIC | Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED

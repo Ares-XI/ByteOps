@@ -39,11 +39,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * {@code @Constructor} adds a constructor of the {@code @Modify} class to the target: the body is
- * remapped like an {@code @Extend} method, the access modifier is preserved and {@code super(...)}
- * stays valid only when the modify class shares the superclass of the target.
- */
 class ExtendConstructorTest {
     private static Path modifyJar;
     private static TestJarClassLoader classLoader;

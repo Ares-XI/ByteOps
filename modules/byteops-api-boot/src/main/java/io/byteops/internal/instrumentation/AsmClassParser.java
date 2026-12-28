@@ -7,11 +7,6 @@ import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.shadow.ShadowUtils;
 import org.jetbrains.annotations.ApiStatus;
 
-/**
- * Entry point for reading class metadata as ASM: annotations, members, modifiers and the class hierarchy are
- * taken from class bytes, so the parser never loads a {@code @Modify} class (nor the class it extends) and never
- * runs its static initializer.
- */
 @ApiStatus.Internal
 public abstract class AsmClassParser {
     private static volatile AsmClassParser instance;
@@ -24,15 +19,10 @@ public abstract class AsmClassParser {
         if (parser != null && parser.getClass().equals(ShadowUtils.SHADOW_CLASS_PARSER)) AsmClassParser.instance = parser;
     }
 
-    /** Reads metadata from already available class bytes. */
     public final ClassInfo parse(byte[] bytecode) {
         return ClassInfoReader.read(bytecode);
     }
 
-    /**
-     * @param internalName internal class name, e.g. {@code org/bukkit/util/Vector}
-     * @return parsed metadata or {@code null} when the class bytes are unavailable
-     */
     public abstract ClassInfo resolve(String internalName);
 
     public final ClassInfo resolveOrThrow(String internalName, String what) {
@@ -41,7 +31,6 @@ public abstract class AsmClassParser {
         return info;
     }
 
-    /** Resolver for hierarchy lookups ({@link MemberLookup}). */
     public final MemberLookup.Resolver resolver() {
         return this::resolve;
     }

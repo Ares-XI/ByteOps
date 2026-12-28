@@ -3,10 +3,6 @@ package io.byteops.internal.instrumentation;
 import java.io.File;
 import java.util.jar.JarFile;
 
-/**
- * Test-only class loader used to make modify-class bytecode available to
- * the injection pipeline without starting a real agent.
- */
 public final class TestJarClassLoader extends JarClassLoader {
     public TestJarClassLoader() {
         super();
@@ -16,7 +12,6 @@ public final class TestJarClassLoader extends JarClassLoader {
         jarFiles.put(file.getAbsolutePath(), new JarFile(file));
     }
 
-    /** {@code true} when the class was actually defined by this loader. */
     public boolean isLoaded(String binaryName) {
         return classCache.containsKey(binaryName);
     }

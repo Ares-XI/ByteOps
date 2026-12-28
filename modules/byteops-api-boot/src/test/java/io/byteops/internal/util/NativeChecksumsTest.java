@@ -18,10 +18,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * {@code native/checksums.properties} must match the bundled binaries: a rebuilt library without a
- * manifest update is reported by {@link ClassLoaderExtend#check} and the caller skips the load.
- */
 class NativeChecksumsTest {
     private static final ClassLoader LOADER = NativeChecksumsTest.class.getClassLoader();
 
@@ -95,7 +91,6 @@ class NativeChecksumsTest {
         assertTrue(nativeImageProblem(mangled).contains("PE header"), nativeImageProblem(mangled));
     }
 
-    /** Ресурсы, прочитанные и записанные как текст UTF-8: каждый байт >= 0x80 превращается в U+FFFD. */
     private static byte[] textReencoded(byte[] bytes) {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         for (byte b : bytes) {
@@ -110,11 +105,6 @@ class NativeChecksumsTest {
         return output.toByteArray();
     }
 
-    /**
-     * Формат образа: PE (Windows), ELF (Linux) или Mach-O (macOS). Хеш ловит подмену файла, но не порчу:
-     * перегенерированный по испорченным байтам манифест проходит проверку SHA-256, а {@code System.load}
-     * падает с {@code Can't load this .dll (machine code=...)} — поэтому заголовок проверяется отдельно.
-     */
     private static String nativeImageProblem(byte[] bytes) {
         if (bytes.length < 0x40) return "native image is too small: " + bytes.length + " bytes";
         if (bytes[0] == 'M' && bytes[1] == 'Z') return peProblem(bytes);

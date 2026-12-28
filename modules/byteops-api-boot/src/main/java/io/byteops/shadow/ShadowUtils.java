@@ -175,11 +175,6 @@ public abstract class ShadowUtils {
         file.deleteOnExit();
     }
 
-    /**
-     * Bundled binaries exist only for x86/x64: on arm64 (Apple Silicon, Linux ARM) {@code sun.arch.data.model}
-     * is still 64 and the x64 library would be picked and fail inside {@code System.load}, so unsupported
-     * architectures are rejected before the load. Returns {@code null} when {@code osArch} is not x86/x64.
-     */
     static String nativeArch(String osArch, String dataModel) {
         if (osArch == null) return null;
         String arch = osArch.toLowerCase(Locale.ROOT);

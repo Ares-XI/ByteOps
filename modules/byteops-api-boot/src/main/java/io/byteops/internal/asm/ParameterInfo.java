@@ -6,10 +6,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Method or constructor parameter as described by the method descriptor, with the annotations that were
- * declared on the parameter in the source ({@code @Arg}, {@code @Local}).
- */
 @ApiStatus.Internal
 public final class ParameterInfo implements Annotated {
     private final int index;

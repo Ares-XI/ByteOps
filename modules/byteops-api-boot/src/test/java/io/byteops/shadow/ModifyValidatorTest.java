@@ -21,12 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * {@code @Provide} repeats the target member as it is declared: the modifiers are compared before the marker
- * overlay is applied, and the markers relax the target afterwards, while the transform runs. The constructor
- * and {@code @Extend} field rules are checked against the target class the same way they are checked while
- * parsing. Both sides come from bytecode: the modify class and the target are never loaded.
- */
 class ModifyValidatorTest {
     private static final ClassInfo TARGETS = TestClasses.info(MarkerTargets.class);
 

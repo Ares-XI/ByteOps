@@ -9,11 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Class metadata read from bytecode. Replaces {@link java.lang.Class} in the modify pipeline so parsing never
- * loads the class it inspects: the parser only needs the name, the access flags, the superclass, the interfaces
- * and the declared members.
- */
 @ApiStatus.Internal
 public final class ClassInfo implements Annotated {
     private final String internalName;
@@ -43,12 +38,10 @@ public final class ClassInfo implements Annotated {
                 : Collections.unmodifiableMap(new LinkedHashMap<>(annotations));
     }
 
-    /** Internal name, e.g. {@code org/bukkit/util/Vector}. */
     public String internalName() {
         return internalName;
     }
 
-    /** Binary name, e.g. {@code org.bukkit.util.Vector}. */
     public String binaryName() {
         return internalName.replace('/', '.');
     }
@@ -62,7 +55,6 @@ public final class ClassInfo implements Annotated {
         return access;
     }
 
-    /** Internal name of the superclass, {@code null} for {@code java/lang/Object} and interfaces. */
     public String superName() {
         return superName;
     }

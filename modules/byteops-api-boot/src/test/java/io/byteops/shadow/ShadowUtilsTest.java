@@ -5,11 +5,6 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-/**
- * {@link ShadowUtils#nativeArch(String, String)}: bundled binaries exist only for x86/x64 — on arm64
- * {@code sun.arch.data.model} is still 64 and the x64 library would be loaded and fail with
- * {@code UnsatisfiedLinkError}, so unsupported architectures are rejected before the load.
- */
 class ShadowUtilsTest {
     @Test
     void picksX64ForIntel64() {

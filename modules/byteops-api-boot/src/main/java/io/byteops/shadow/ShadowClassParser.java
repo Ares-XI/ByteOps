@@ -11,11 +11,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Reads class metadata from the jars registered in {@link JarClassLoader} and, when the class is not there,
- * from the system class path resources (this covers JDK classes and test fixtures). Both sources give raw
- * bytes: nothing is loaded.
- */
 final class ShadowClassParser extends AsmClassParser {
     static final ShadowClassParser instance = new ShadowClassParser();
 

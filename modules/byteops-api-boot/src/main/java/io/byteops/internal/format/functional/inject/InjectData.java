@@ -8,10 +8,6 @@ import io.byteops.modify.util.At;
 import org.jetbrains.annotations.ApiStatus;
 import org.objectweb.asm.Type;
 
-/**
- * Parsed {@code @Inject} annotation: the target method reference plus the injection settings. Read from
- * bytecode, so the modify class never has to be loaded to build an {@link Injector}.
- */
 @ApiStatus.Internal
 public final class InjectData {
     private final String method;
@@ -60,12 +56,10 @@ public final class InjectData {
         return desc.toString();
     }
 
-    /** Name of the target method. */
     public String method() {
         return method;
     }
 
-    /** Descriptor of the target method: parameters from {@code parameters()}, return type from {@code result()}. */
     public String descriptor() {
         return descriptor;
     }

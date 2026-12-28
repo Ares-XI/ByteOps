@@ -49,11 +49,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * A {@code @Modify} class must be applied atomically: modifiers report failures instead of
- * silently returning the input bytes, and one failing bundle never leaves its own {@code @Extend}
- * members or injectors behind. Otherwise injections would reference members that were never added.
- */
 class ModifyAtomicityTest {
     private static Path modifyJar;
     private static TestJarClassLoader classLoader;

@@ -8,14 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Annotation read from bytecode. Values keep the ASM representation: primitives and {@link String} as is,
- * class literals as {@link Type}, enums as {@link EnumConstant}, nested annotations as {@link AnnotationData}
- * and arrays as {@link List}.
- *
- * <p>Values equal to the annotation default are not stored in the class file, so callers read them through the
- * {@code *Or} accessors with an explicit default.
- */
 @ApiStatus.Internal
 public final class AnnotationData {
     private final String descriptor;
@@ -85,7 +77,6 @@ public final class AnnotationData {
         return descriptor + values;
     }
 
-    /** Enum constant value: declared enum descriptor plus the constant name. */
     public static final class EnumConstant {
         private final String descriptor;
         private final String name;
