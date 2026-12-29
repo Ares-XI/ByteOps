@@ -9,8 +9,8 @@
 **api-boot** — core module for bootstrapping the ByteOps system inside Java Agents.
 
 This module provides:
-- `BootManager` — main entry point for initialization
-- `BootFlag` — configuration nodes for customizing behavior
+- `PremainManager` — main entry point for initialization
+- `PremainConfig` — configuration nodes for customizing behavior
 
 ---
 

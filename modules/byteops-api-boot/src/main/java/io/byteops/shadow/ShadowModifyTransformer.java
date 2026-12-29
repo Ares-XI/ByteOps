@@ -13,7 +13,7 @@ import io.byteops.internal.format.marker.MarkerModifier;
 import io.byteops.internal.instrumentation.DataCacheRegistry;
 import io.byteops.internal.instrumentation.JarClassLoader;
 import io.byteops.internal.instrumentation.FormatModifyTransformer;
-import io.byteops.internal.util.ClassCodeAnalyze;
+import io.byteops.premainapi.AsmClassAnalyze;
 import io.byteops.internal.util.ClassLoaderExtend;
 
 import java.lang.instrument.ClassFileTransformer;
@@ -86,7 +86,7 @@ final class ShadowModifyTransformer extends FormatModifyTransformer implements C
 
                 Set<String> definedClasses = new HashSet<>();
                 definedClasses.add(binaryName);
-                String[] targetClasses = ClassCodeAnalyze.getClassPathsRecursive(modifyByteCode, loader, className);
+                String[] targetClasses = AsmClassAnalyze.getClassPathsRecursive(modifyByteCode, loader, className);
                 for (String targetClass : targetClasses) defineClassRecursive(loader, targetClass, protectionDomain, definedClasses, className);
 
                 byte[] candidate = bytecode;

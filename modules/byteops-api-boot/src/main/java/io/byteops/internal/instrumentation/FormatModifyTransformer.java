@@ -1,7 +1,7 @@
 package io.byteops.internal.instrumentation;
 
 import io.byteops.internal.InternalBootManager;
-import io.byteops.internal.util.ClassCodeAnalyze;
+import io.byteops.premainapi.AsmClassAnalyze;
 import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.util.ClassLoaderExtend;
 import io.byteops.shadow.ShadowUtils;
@@ -64,7 +64,7 @@ public abstract class FormatModifyTransformer {
         byte[] bytes = JarClassLoader.getInstance().getClassBytes(binaryName);
         if (bytes == null) return;
 
-        String[] deps = ClassCodeAnalyze.getClassPaths(bytes);
+        String[] deps = AsmClassAnalyze.getClassPaths(bytes);
         for (String dep : deps) defineClassRecursive(loader, dep, protectionDomain, definedClasses, currentTargetClass);
 
         try {

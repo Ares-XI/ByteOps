@@ -1,6 +1,6 @@
 package io.byteops.internal;
 
-import io.byteops.boot.BootManager;
+import io.byteops.premainapi.boot.PremainManager;
 import io.byteops.shadow.ShadowUtils;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -30,7 +30,7 @@ public final class InternalBootManager extends ShadowUtils {
 
     private static String getCurrentJarPath(PrintStream stream) {
         try {
-            URL location = BootManager.class.getProtectionDomain().getCodeSource().getLocation();
+            URL location = PremainManager.class.getProtectionDomain().getCodeSource().getLocation();
             File file = new File(location.toURI());
             return file.isFile() ? file.getAbsolutePath() : null;
         } catch (Exception e) {

@@ -1,7 +1,7 @@
 package io.gammax;
 
-import io.byteops.boot.BootManager;
-import io.byteops.boot.BootFlag;
+import io.byteops.premainapi.boot.PremainManager;
+import io.byteops.premainapi.boot.PremainConfig;
 
 import java.io.File;
 import java.io.IOException;
@@ -33,14 +33,13 @@ public class GammaStart {
             e.printStackTrace(System.err);
         }
 
-        BootManager.init(
-                instrumentation,
-                libs.toArray(new File[0]),
-                classpath.toArray(new File[0]),
-                new BootFlag.Name("GammaX"),
-                new BootFlag.Version("1.0-alpha"),
-                new BootFlag.ConfigName("gamma"),
-                new BootFlag.BlockedClass(GammaStart.class)
-        );
+        PremainConfig config = PremainConfig.builder(thisConfig -> {
+            thisConfig.name = "GammaX";
+            thisConfig.version = "1.0-alpha";
+            thisConfig.configName = "gamma";
+            thisConfig.blockedClasses = new Class[]{GammaStart.class};
+        });
+
+        PremainManager.initPremainApi(instrumentation, libs.toArray(new File[0]), classpath.toArray(new File[0]), config);
     }
 }

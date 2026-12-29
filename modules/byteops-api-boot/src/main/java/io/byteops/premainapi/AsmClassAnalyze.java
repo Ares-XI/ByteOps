@@ -1,13 +1,11 @@
-package io.byteops.internal.util;
+package io.byteops.premainapi;
 
 import io.byteops.internal.instrumentation.JarClassLoader;
-import org.jetbrains.annotations.ApiStatus;
 import org.objectweb.asm.*;
 
 import java.util.*;
 
-@ApiStatus.Internal
-public final class ClassCodeAnalyze {
+public final class AsmClassAnalyze {
     private static final Set<String> IGNORED_CLASSES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "io/byteops/modify/Arg", "io/byteops/modify/Extend",
             "io/byteops/modify/Local", "io/byteops/modify/Inject",
@@ -263,5 +261,5 @@ public final class ClassCodeAnalyze {
         return classes.toArray(new String[0]);
     }
 
-    private ClassCodeAnalyze() {}
+    private AsmClassAnalyze() {}
 }

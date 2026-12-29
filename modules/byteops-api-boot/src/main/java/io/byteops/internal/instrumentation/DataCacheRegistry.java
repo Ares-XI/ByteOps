@@ -25,10 +25,6 @@ public abstract class DataCacheRegistry {
         return modifyClasses.toArray(new ModifyClass[0]);
     }
 
-    public boolean hasTarget(Class<?> targetClass) {
-        return targetClass != null && hasTargetName(targetClass.getName().replace('.', '/'));
-    }
-
     public boolean hasTargetName(String internalName) {
         if (internalName == null) return false;
         for (ModifyClass modifyClass : modifyClasses) if (modifyClass != null && modifyClass.getTarget() != null && modifyClass.getTarget().internalName().equals(internalName)) return true;
