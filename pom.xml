@@ -7,7 +7,7 @@
     <packaging>pom</packaging>
 
     <modules>
-        <module>modules/byteops-api-boot</module>
+        <module>modules/byteops-api-premain</module>
         <module>modules/byteops-api-modify</module>
         <module>modules/byteops-stubs-generator</module>
         <module>modules/GammaX-test-boot</module>
