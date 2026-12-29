@@ -8,7 +8,7 @@
         <relativePath>../../pom.xml</relativePath>
     </parent>
 
-    <artifactId>byteops-api-boot</artifactId>
+    <artifactId>byteops-api-premain</artifactId>
     <packaging>jar</packaging>
 
     <properties>

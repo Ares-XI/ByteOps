@@ -47,7 +47,7 @@ final class ExtendMethodProcessor {
         try {
             if (sourceOwner != null) bytes = ClassBytes.read(sourceOwner);
         } catch (Throwable t) {
-            log("cannot read source class: " + (sourceOwner == null ? "<null>" : sourceOwner), t);
+            log("cannot read source class: " + sourceOwner, t);
         }
         this.sourceClassBytes = bytes;
 

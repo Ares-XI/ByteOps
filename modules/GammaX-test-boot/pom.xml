@@ -22,7 +22,7 @@
     <dependencies>
         <dependency>
             <groupId>com.github.Ares-XI</groupId>
-            <artifactId>byteops-api-boot</artifactId>
+            <artifactId>byteops-api-premain</artifactId>
             <version>1.0.0</version>
             <scope>compile</scope>
         </dependency>
