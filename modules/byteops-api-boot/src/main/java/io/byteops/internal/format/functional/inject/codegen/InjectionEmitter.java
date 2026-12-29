@@ -35,14 +35,14 @@ public final class InjectionEmitter {
     private final MethodInfo method;
     private final String targetOwner;
     private final String injectorName;
-    private final int baseSlot;
+    private final SlotAllocator slots;
     private final int[] localSlots;
 
-    public InjectionEmitter(Injector injector, String injectorName, int baseSlot, int[] localSlots) {
+    public InjectionEmitter(Injector injector, String injectorName, SlotAllocator slots, int[] localSlots) {
         this.method = injector.methodInfo();
         this.targetOwner = injector.target() == null ? null : injector.target().internalName();
         this.injectorName = injectorName;
-        this.baseSlot = baseSlot;
+        this.slots = slots;
         this.localSlots = localSlots == null ? new int[0] : localSlots;
     }
 
@@ -50,6 +50,7 @@ public final class InjectionEmitter {
         Type returnType = Type.getReturnType(targetMethod.desc);
         InsnList callCode = buildCallCode(targetMethod);
 
+        int baseSlot = slots.allocate(2);
         int throwableSlot = baseSlot + 1;
         LabelNode tryStart = new LabelNode();
         LabelNode tryEnd = new LabelNode();
@@ -60,17 +61,16 @@ public final class InjectionEmitter {
         tryBlock.add(tryStart);
         tryBlock.add(callCode);
         tryBlock.add(new VarInsnNode(ASTORE, baseSlot));
-        addLocalUpdateLogic(tryBlock);
+        addLocalUpdateLogic(tryBlock, baseSlot);
         tryBlock.add(new VarInsnNode(ALOAD, baseSlot));
         tryBlock.add(new MethodInsnNode(INVOKEVIRTUAL, INJECT_RESULT, "isStop", "()Z", false));
         tryBlock.add(new JumpInsnNode(IFEQ, continueLabel));
-        addReturnLogic(tryBlock, returnType);
+        addReturnLogic(tryBlock, baseSlot, returnType);
         tryBlock.add(tryEnd);
         tryBlock.add(catchStart);
         tryBlock.add(buildCatchBlock(throwableSlot));
         tryBlock.add(continueLabel);
 
-        targetMethod.maxLocals = Math.max(targetMethod.maxLocals, throwableSlot + 1);
         targetMethod.maxStack = Math.max(targetMethod.maxStack, 4);
 
         return new InjectionSnippet(tryBlock, new TryCatchBlockNode(tryStart, tryEnd, catchStart, "java/lang/Throwable"));
@@ -86,8 +86,8 @@ public final class InjectionEmitter {
         int stackSize = frame.getStackSize();
         if (stackSize == 0) return buildSimple(targetMethod);
 
-        List<SpilledValue> spilled = new ArrayList<>();
-        int currentSlot = baseSlot + 2;
+        List<Type> spilledTypes = new ArrayList<>(stackSize);
+        int spillSize = 0;
         for (int i = stackSize - 1; i >= 0; i--) {
             BasicValue value = frame.getStack(i);
             Type type = value == null ? null : value.getType();
@@ -95,11 +95,18 @@ public final class InjectionEmitter {
                 log("cannot spill uninitialized stack value in " + targetMethod.name);
                 return null;
             }
+            spilledTypes.add(type);
+            spillSize += type.getSize();
+        }
+
+        int baseSlot = slots.allocate(2 + spillSize);
+        int throwableSlot = baseSlot + 1;
+        List<SpilledValue> spilled = new ArrayList<>(spilledTypes.size());
+        int currentSlot = baseSlot + 2;
+        for (Type type : spilledTypes) {
             spilled.add(new SpilledValue(currentSlot, type));
             currentSlot += type.getSize();
         }
-
-        int throwableSlot = baseSlot + 1;
         LabelNode tryStart = new LabelNode();
         LabelNode tryEnd = new LabelNode();
         LabelNode catchStart = new LabelNode();
@@ -113,11 +120,11 @@ public final class InjectionEmitter {
         for (SpilledValue value : spilled) tryBlock.add(new VarInsnNode(getStoreOpcode(value.type), value.slot));
         tryBlock.add(callCode);
         tryBlock.add(new VarInsnNode(ASTORE, baseSlot));
-        addLocalUpdateLogic(tryBlock);
+        addLocalUpdateLogic(tryBlock, baseSlot);
         tryBlock.add(new VarInsnNode(ALOAD, baseSlot));
         tryBlock.add(new MethodInsnNode(INVOKEVIRTUAL, INJECT_RESULT, "isStop", "()Z", false));
         tryBlock.add(new JumpInsnNode(IFEQ, continueLabel));
-        addReturnLogic(tryBlock, returnType);
+        addReturnLogic(tryBlock, baseSlot, returnType);
         tryBlock.add(tryEnd);
         tryBlock.add(catchStart);
         tryBlock.add(buildCatchBlock(throwableSlot));
@@ -128,7 +135,6 @@ public final class InjectionEmitter {
             tryBlock.add(new VarInsnNode(getLoadOpcode(value.type), value.slot));
         }
 
-        targetMethod.maxLocals = Math.max(targetMethod.maxLocals, currentSlot);
         targetMethod.maxStack = Math.max(targetMethod.maxStack, 4);
 
         return new InjectionSnippet(tryBlock, new TryCatchBlockNode(tryStart, tryEnd, catchStart, "java/lang/Throwable"));
@@ -140,6 +146,7 @@ public final class InjectionEmitter {
         boolean isVoid = returnType == Type.VOID_TYPE;
         InsnList callCode = buildCallCode(targetMethod);
 
+        int baseSlot = slots.allocate(isVoid ? 2 : 2 + returnType.getSize());
         int throwableSlot = baseSlot + 1;
         int returnValueSlot = baseSlot + 2;
         LabelNode tryStart = new LabelNode();
@@ -152,18 +159,17 @@ public final class InjectionEmitter {
         if (!isVoid) tryBlock.add(new VarInsnNode(getStoreOpcode(returnType), returnValueSlot));
         tryBlock.add(callCode);
         tryBlock.add(new VarInsnNode(ASTORE, baseSlot));
-        addLocalUpdateLogic(tryBlock);
+        addLocalUpdateLogic(tryBlock, baseSlot);
         tryBlock.add(new VarInsnNode(ALOAD, baseSlot));
         tryBlock.add(new MethodInsnNode(INVOKEVIRTUAL, INJECT_RESULT, "isStop", "()Z", false));
         tryBlock.add(new JumpInsnNode(IFEQ, continueLabel));
-        addReturnLogic(tryBlock, returnType);
+        addReturnLogic(tryBlock, baseSlot, returnType);
         tryBlock.add(tryEnd);
         tryBlock.add(catchStart);
         tryBlock.add(buildCatchBlock(throwableSlot));
         tryBlock.add(continueLabel);
         if (!isVoid) tryBlock.add(new VarInsnNode(getLoadOpcode(returnType), returnValueSlot));
 
-        targetMethod.maxLocals = Math.max(targetMethod.maxLocals, returnValueSlot + 1);
         targetMethod.maxStack = Math.max(targetMethod.maxStack, 4);
 
         return new InjectionSnippet(tryBlock, new TryCatchBlockNode(tryStart, tryEnd, catchStart, "java/lang/Throwable"));
@@ -173,6 +179,7 @@ public final class InjectionEmitter {
         Type returnType = Type.getReturnType(targetMethod.desc);
         InsnList callCode = buildCallCode(targetMethod);
 
+        int baseSlot = slots.allocate(3);
         int throwableSlot = baseSlot + 1;
         int exceptionSlot = baseSlot + 2;
         LabelNode tryStart = new LabelNode();
@@ -186,11 +193,11 @@ public final class InjectionEmitter {
         tryBlock.add(new VarInsnNode(ASTORE, exceptionSlot));
         tryBlock.add(callCode);
         tryBlock.add(new VarInsnNode(ASTORE, baseSlot));
-        addLocalUpdateLogic(tryBlock);
+        addLocalUpdateLogic(tryBlock, baseSlot);
         tryBlock.add(new VarInsnNode(ALOAD, baseSlot));
         tryBlock.add(new MethodInsnNode(INVOKEVIRTUAL, INJECT_RESULT, "isStop", "()Z", false));
         tryBlock.add(new JumpInsnNode(IFEQ, restoreLabel));
-        addReturnLogic(tryBlock, returnType);
+        addReturnLogic(tryBlock, baseSlot, returnType);
         tryBlock.add(restoreLabel);
         tryBlock.add(new VarInsnNode(ALOAD, exceptionSlot));
         tryBlock.add(tryEnd);
@@ -198,7 +205,6 @@ public final class InjectionEmitter {
         tryBlock.add(buildCatchBlock(throwableSlot));
         tryBlock.add(continueLabel);
 
-        targetMethod.maxLocals = Math.max(targetMethod.maxLocals, exceptionSlot + 1);
         targetMethod.maxStack = Math.max(targetMethod.maxStack, 4);
 
         return new InjectionSnippet(tryBlock, new TryCatchBlockNode(tryStart, tryEnd, catchStart, "java/lang/Throwable"));
@@ -246,7 +252,7 @@ public final class InjectionEmitter {
         return callCode;
     }
 
-    private void addLocalUpdateLogic(InsnList tryBlock) {
+    private void addLocalUpdateLogic(InsnList tryBlock, int baseSlot) {
         for (ParameterInfo parameter : method.parameters()) {
             AnnotationData local = parameter.annotation(ModifyAnnotations.LOCAL);
             if (local == null) continue;
@@ -276,7 +282,7 @@ public final class InjectionEmitter {
         }
     }
 
-    private void addReturnLogic(InsnList tryBlock, Type returnType) {
+    private void addReturnLogic(InsnList tryBlock, int baseSlot, Type returnType) {
         if (returnType == Type.VOID_TYPE) {
             tryBlock.add(new InsnNode(RETURN));
         } else if (returnType.getSort() == Type.OBJECT || returnType.getSort() == Type.ARRAY) {

@@ -34,8 +34,6 @@ import java.util.Map;
 
 @ApiStatus.Internal
 public final class Injector {
-    private static final int SLOTS_PER_INJECTOR = 32;
-
     private final MethodInfo method;
     private final ClassInfo target;
     private final InjectData annotation;
@@ -118,7 +116,7 @@ public final class Injector {
         return InjectionEngine.apply(classBytes, Collections.singletonList(this), loader);
     }
 
-    public PreparedInjector prepare(ClassNode classNode, int index) {
+    public PreparedInjector prepare(ClassNode classNode) {
         try {
             if (annotation == null) throw new ModifyInternalException("missing @Inject on " + method);
             if (visitor.instructions == null) throw new ModifyInternalException("injector bytecode is unavailable: " + method);
@@ -152,8 +150,7 @@ public final class Injector {
             int[] localSlots = LocalSlots.slots(found, maxLocalIndex);
             validateLocalScopes(found, selected, localSlots);
 
-            int baseSlot = found.maxLocals + index * SLOTS_PER_INJECTOR;
-            return new PreparedInjector(this, found, selected, strategy, baseSlot, localSlots);
+            return new PreparedInjector(this, found, selected, strategy, localSlots);
         } catch (ModifyInternalException | ModifyFormatException e) {
             log(e.getMessage());
             return null;

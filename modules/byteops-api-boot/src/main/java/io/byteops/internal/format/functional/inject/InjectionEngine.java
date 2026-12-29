@@ -3,6 +3,7 @@ package io.byteops.internal.format.functional.inject;
 import io.byteops.internal.InternalBootManager;
 import io.byteops.internal.format.functional.inject.codegen.InjectionEmitter;
 import io.byteops.internal.format.functional.inject.codegen.MethodFrameAnalyzer;
+import io.byteops.internal.format.functional.inject.codegen.SlotAllocator;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -35,14 +36,10 @@ public final class InjectionEngine {
             new ClassReader(classBytes).accept(classNode, ClassReader.SKIP_FRAMES);
 
             List<PreparedInjector> prepared = new ArrayList<>();
-            Map<String, Integer> counts = new HashMap<>();
             for (Injector injector : injectors) {
-                String key = injectorKey(injector);
-                int index = counts.getOrDefault(key, 0);
-                PreparedInjector plan = injector.prepare(classNode, index);
+                PreparedInjector plan = injector.prepare(classNode);
                 if (plan == null) continue;
                 prepared.add(plan);
-                counts.put(key, index + 1);
             }
             if (prepared.isEmpty()) return classBytes;
 
@@ -87,6 +84,8 @@ public final class InjectionEngine {
             injectorNames.put(prepared, name);
         }
 
+        SlotAllocator slots = new SlotAllocator(classNode.name + "." + targetMethod.name + targetMethod.desc, targetMethod.maxLocals);
+
         Map<AbstractInsnNode, List<PreparedInjector>> anchors = new LinkedHashMap<>();
         for (PreparedInjector prepared : group) {
             if (!injectorNames.containsKey(prepared)) continue;
@@ -106,7 +105,7 @@ public final class InjectionEngine {
 
             InsnList combined = new InsnList();
             for (PreparedInjector prepared : atPoint) {
-                InjectionEmitter emitter = new InjectionEmitter(prepared.injector, injectorNames.get(prepared), prepared.baseSlot, prepared.localSlots);
+                InjectionEmitter emitter = new InjectionEmitter(prepared.injector, injectorNames.get(prepared), slots, prepared.localSlots);
                 InjectionSnippet snippet = prepared.pointStrategy.build(emitter, targetMethod, entry.getKey(), frames);
                 if (snippet == null) {
                     log("skipping injector " + prepared.injector.methodInfo() + " at " + entry.getKey(), null);
@@ -118,6 +117,7 @@ public final class InjectionEngine {
             if (combined.size() > 0) insertions.put(entry.getKey(), combined);
         }
 
+        targetMethod.maxLocals = Math.max(targetMethod.maxLocals, slots.nextFree());
         for (Map.Entry<AbstractInsnNode, InsnList> insertion : insertions.entrySet()) targetMethod.instructions.insertBefore(insertion.getKey(), insertion.getValue());
         targetMethod.tryCatchBlocks.addAll(handlers);
     }
@@ -135,11 +135,6 @@ public final class InjectionEngine {
             }
         }
         return point;
-    }
-
-    private static String injectorKey(Injector injector) {
-        InjectData data = injector.injectData();
-        return data.method() + ":" + data.descriptor();
     }
 
     private static void stripFrames(ClassNode classNode) {

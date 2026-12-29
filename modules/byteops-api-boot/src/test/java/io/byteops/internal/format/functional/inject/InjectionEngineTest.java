@@ -1,6 +1,7 @@
 package io.byteops.internal.format.functional.inject;
 
 import io.byteops.internal.asm.ClassInfo;
+import io.byteops.internal.asm.ClassInfoReader;
 import io.byteops.internal.asm.MethodInfo;
 import io.byteops.internal.asm.TestClasses;
 import io.byteops.internal.exceptions.ModifyFormatException;
@@ -10,6 +11,7 @@ import io.byteops.internal.format.data.ProvideMethod;
 import io.byteops.internal.format.functional.ExtendField;
 import io.byteops.internal.format.functional.ExtendMethod;
 import io.byteops.internal.format.functional.InterfaceImplementation;
+import io.byteops.internal.format.functional.inject.codegen.SlotAllocator;
 import io.byteops.internal.instrumentation.JarClassLoader;
 import io.byteops.internal.instrumentation.TestJarClassLoader;
 import io.byteops.modify.Extend;
@@ -22,7 +24,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.MethodNode;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -44,6 +50,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InjectionEngineTest {
+    private static final int DEEP_ARGUMENTS = 16;
+
     private static Path modifyJar;
     private static TestJarClassLoader classLoader;
 
@@ -59,6 +67,9 @@ class InjectionEngineTest {
             addClass(out, WidenMixin.class);
             addClass(out, SignatureMixin.class);
             addClass(out, HeadLocalMixin.class);
+            addClass(out, SiblingMixin.class);
+            addClass(out, SpillMixin.class);
+            addClass(out, HugeMixin.class);
         }
 
         classLoader = new TestJarClassLoader();
@@ -292,6 +303,72 @@ class InjectionEngineTest {
         assertArrayEquals(original, result);
     }
 
+    @Test
+    void siblingInjectorsReserveExactNumberOfSlots() throws Exception {
+        ExtendField hits = new ExtendField(TestClasses.field(SiblingMixin.class, "headHits"), TestClasses.info(Target.class));
+        byte[] targetBytes = hits.modify(readClassBytes(Target.class));
+        List<Injector> injectors = new ArrayList<>();
+        injectors.add(injectorOf(TestClasses.method(SiblingMixin.class, "firstHead"), hits));
+        injectors.add(injectorOf(TestClasses.method(SiblingMixin.class, "secondHead"), hits));
+        byte[] transformed = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
+
+        Class<?> target = new ChildLoader(transformed).loadClass(Target.class.getName());
+        Object instance = target.getDeclaredConstructor().newInstance();
+        assertEquals(5, target.getMethod("returns", int.class).invoke(instance, 4));
+        assertEquals(2, generatedInt(target, instance, "headHits"));
+        assertEquals(maxLocalsOf(readClassBytes(Target.class), "returns", "(I)I") + 2 + 2, maxLocalsOf(transformed, "returns", "(I)I"));
+    }
+
+    @Test
+    void deepStackSpillGetsItsOwnSlots() throws Exception {
+        ExtendField hits = new ExtendField(TestClasses.field(SpillMixin.class, "deepHits"), TestClasses.info(Target.class));
+        byte[] targetBytes = hits.modify(readClassBytes(Target.class));
+        List<Injector> injectors = new ArrayList<>();
+        injectors.add(injectorOf(TestClasses.method(SpillMixin.class, "onDeep"), hits));
+        injectors.add(injectorOf(TestClasses.method(SpillMixin.class, "onDeepHead"), hits));
+        byte[] transformed = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
+
+        Class<?> target = new ChildLoader(transformed).loadClass(Target.class.getName());
+        Object instance = target.getDeclaredConstructor().newInstance();
+        assertEquals(136L, ((Number) target.getMethod("deepSum").invoke(instance)).longValue());
+        assertEquals(101, generatedInt(target, instance, "deepHits"));
+        int original = maxLocalsOf(readClassBytes(Target.class), "deepSum", "()J");
+        assertEquals(original + (2 + DEEP_ARGUMENTS * 2) + 2, maxLocalsOf(transformed, "deepSum", "()J"));
+    }
+
+    @Test
+    void siblingInjectorSlotsDoNotOverlapDeepSpill() throws Exception {
+        byte[] original = readClassBytes(Target.class);
+        ExtendField hits = new ExtendField(TestClasses.field(SpillMixin.class, "deepHits"), TestClasses.info(Target.class));
+        byte[] targetBytes = hits.modify(original);
+        List<Injector> injectors = new ArrayList<>();
+        injectors.add(injectorOf(TestClasses.method(SpillMixin.class, "onDeepHead"), hits));
+        injectors.add(injectorOf(TestClasses.method(SpillMixin.class, "onDeep"), hits));
+        byte[] transformed = InjectionEngine.apply(targetBytes, injectors, Target.class.getClassLoader());
+
+        int headSnippet = 2;
+        int spillSnippet = 2 + DEEP_ARGUMENTS * 2;
+        assertEquals(maxLocalsOf(original, "deepSum", "()J") + headSnippet + spillSnippet, maxLocalsOf(transformed, "deepSum", "()J"));
+    }
+
+    @Test
+    void slotOverflowIsRejectedInsteadOfProducingInvalidMaxLocals() throws Exception {
+        byte[] original = hugeLocalsClass();
+        ClassInfo targetInfo = ClassInfoReader.read(original);
+        MethodInfo method = TestClasses.method(HugeMixin.class, "onHuge");
+
+        List<Injector> two = new ArrayList<>();
+        two.add(new Injector(method, targetInfo, new ProvideField[0], new ExtendField[0], new ProvideMethod[0], new ExtendMethod[0]));
+        two.add(new Injector(method, targetInfo, new ProvideField[0], new ExtendField[0], new ProvideMethod[0], new ExtendMethod[0]));
+        byte[] transformed = InjectionEngine.apply(original, two, Target.class.getClassLoader());
+        assertEquals(SlotAllocator.MAX_LOCALS, maxLocalsOf(transformed, "huge", "()I"));
+
+        List<Injector> three = new ArrayList<>(two);
+        three.add(new Injector(method, targetInfo, new ProvideField[0], new ExtendField[0], new ProvideMethod[0], new ExtendMethod[0]));
+        assertArrayEquals(original, InjectionEngine.apply(original, three, Target.class.getClassLoader()));
+    }
+
+
     private static void assertRejected(MethodInfo method) throws Exception {
         byte[] original = readClassBytes(Target.class);
         List<Injector> injectors = new ArrayList<>();
@@ -299,6 +376,33 @@ class InjectionEngineTest {
         byte[] result = InjectionEngine.apply(original, injectors, Target.class.getClassLoader());
         assertArrayEquals(original, result);
     }
+
+    private static int maxLocalsOf(byte[] classBytes, String name, String desc) {
+        ClassNode node = new ClassNode();
+        new ClassReader(classBytes).accept(node, ClassReader.SKIP_FRAMES);
+        for (MethodNode method : node.methods) {
+            if (method.name.equals(name) && method.desc.equals(desc)) return method.maxLocals;
+        }
+        throw new AssertionError("no method " + name + desc);
+    }
+
+    private static byte[] hugeLocalsClass() {
+        ClassNode node = new ClassNode();
+        node.version = Opcodes.V1_8;
+        node.access = Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER;
+        node.name = "fixtures/HugeLocalsTarget";
+        node.superName = "java/lang/Object";
+        MethodNode method = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "huge", "()I", null, null);
+        method.instructions.add(new InsnNode(Opcodes.ICONST_1));
+        method.instructions.add(new InsnNode(Opcodes.IRETURN));
+        method.maxStack = 1;
+        method.maxLocals = SlotAllocator.MAX_LOCALS - 4;
+        node.methods.add(method);
+        ClassWriter writer = new ClassWriter(0);
+        node.accept(writer);
+        return writer.toByteArray();
+    }
+
 
     private static byte[] stripLocalVariables(byte[] classBytes) {
         ClassNode node = new ClassNode();
@@ -537,6 +641,49 @@ class InjectionEngineTest {
     }
 
     @Modify(Target.class)
+    public abstract static class SiblingMixin {
+        @Extend private int headHits;
+
+        @Inject(at = At.HEAD, method = @MethodReference(method = "returns", parameters = int.class, result = int.class))
+        private InjectResult<Void> firstHead() {
+            headHits++;
+            return InjectResult.pass();
+        }
+
+        @Inject(at = At.HEAD, method = @MethodReference(method = "returns", parameters = int.class, result = int.class))
+        private InjectResult<Void> secondHead() {
+            headHits++;
+            return InjectResult.pass();
+        }
+    }
+
+    @Modify(Target.class)
+    public abstract static class SpillMixin {
+        @Extend private int deepHits;
+
+        @Inject(at = At.INVOKE, method = @MethodReference(method = "deepSum", result = long.class))
+        private InjectResult<Void> onDeep() {
+            deepHits += 100;
+            return InjectResult.pass();
+        }
+
+        @Inject(at = At.HEAD, method = @MethodReference(method = "deepSum", result = long.class))
+        private InjectResult<Void> onDeepHead() {
+            deepHits++;
+            return InjectResult.pass();
+        }
+    }
+
+    @Modify(Target.class)
+    public abstract static class HugeMixin {
+        @Inject(at = At.HEAD, method = @MethodReference(method = "huge", result = int.class))
+        private static InjectResult<Void> onHuge() {
+            return InjectResult.pass();
+        }
+    }
+
+
+    @Modify(Target.class)
     public abstract static class BadMixin {
         @Inject(at = At.HEAD, method = @MethodReference(method = "missing"))
         private InjectResult<Void> bad() {
@@ -586,6 +733,15 @@ class InjectionEngineTest {
 
         public int returns(int a) {
             return a + 1;
+        }
+
+        public long deepSum() {
+            return sum(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L, 15L, 16L);
+        }
+
+        private static long sum(long a1, long a2, long a3, long a4, long a5, long a6, long a7, long a8,
+                                long a9, long a10, long a11, long a12, long a13, long a14, long a15, long a16) {
+            return a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16;
         }
 
         public int readField() {
