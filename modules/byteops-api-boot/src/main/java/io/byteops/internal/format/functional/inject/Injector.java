@@ -12,7 +12,7 @@ import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
 import io.byteops.internal.format.functional.*;
 import io.byteops.internal.format.functional.inject.point.InjectionPoint;
-import io.byteops.internal.instrumentation.JarClassLoader;
+import io.byteops.internal.instrumentation.ClassBytes;
 import io.byteops.internal.util.MemberMapping;
 import io.byteops.internal.util.visitor.InjectMethodVisitor;
 import org.jetbrains.annotations.ApiStatus;
@@ -95,8 +95,7 @@ public final class Injector {
 
     private void extractMethodInstructions() {
         try {
-            JarClassLoader loader = JarClassLoader.getInstance();
-            byte[] classBytes = loader == null || method == null ? null : loader.getClassBytes(method.owner().replace('/', '.'));
+            byte[] classBytes = method == null ? null : ClassBytes.read(method.owner());
             if (classBytes == null) {
                 log("classBytes = null for " + (method == null ? "<null>" : method.name()));
                 return;

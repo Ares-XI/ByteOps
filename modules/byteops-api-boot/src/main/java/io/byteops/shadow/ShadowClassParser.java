@@ -3,10 +3,8 @@ package io.byteops.shadow;
 import io.byteops.internal.asm.ClassInfo;
 import io.byteops.internal.asm.ClassInfoReader;
 import io.byteops.internal.instrumentation.AsmClassParser;
-import io.byteops.internal.instrumentation.JarClassLoader;
+import io.byteops.internal.instrumentation.ClassBytes;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,7 +27,7 @@ final class ShadowClassParser extends AsmClassParser {
         if (cached != null) return cached;
         if (missing.contains(internalName)) return null;
 
-        byte[] bytes = readBytes(internalName);
+        byte[] bytes = ClassBytes.read(internalName);
         if (bytes == null) {
             missing.add(internalName);
             return null;
@@ -50,27 +48,5 @@ final class ShadowClassParser extends AsmClassParser {
     public void clearCache() {
         cache.clear();
         missing.clear();
-    }
-
-    private byte[] readBytes(String internalName) {
-        JarClassLoader loader = JarClassLoader.getInstance();
-        if (loader != null) {
-            byte[] bytes = loader.getClassBytes(internalName.replace('/', '.'));
-            if (bytes != null) return bytes;
-        }
-        return readSystemResource(internalName + ".class");
-    }
-
-    private byte[] readSystemResource(String resource) {
-        try (InputStream is = ClassLoader.getSystemResourceAsStream(resource)) {
-            if (is == null) return null;
-            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-            byte[] data = new byte[4096];
-            int read;
-            while ((read = is.read(data, 0, data.length)) != -1) buffer.write(data, 0, read);
-            return buffer.toByteArray();
-        } catch (Throwable t) {
-            return null;
-        }
     }
 }

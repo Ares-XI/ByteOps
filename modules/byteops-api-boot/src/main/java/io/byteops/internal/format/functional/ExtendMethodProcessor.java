@@ -10,7 +10,7 @@ import io.byteops.internal.format.marker.MarkerFlags;
 import io.byteops.internal.util.MemberMapping;
 import io.byteops.internal.format.data.ProvideField;
 import io.byteops.internal.format.data.ProvideMethod;
-import io.byteops.internal.instrumentation.JarClassLoader;
+import io.byteops.internal.instrumentation.ClassBytes;
 import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
 
@@ -45,8 +45,7 @@ final class ExtendMethodProcessor {
 
         byte[] bytes = null;
         try {
-            JarClassLoader loader = JarClassLoader.getInstance();
-            if (loader != null && sourceOwner != null) bytes = loader.getClassBytes(sourceOwner.replace('/', '.'));
+            if (sourceOwner != null) bytes = ClassBytes.read(sourceOwner);
         } catch (Throwable t) {
             log("cannot read source class: " + (sourceOwner == null ? "<null>" : sourceOwner), t);
         }

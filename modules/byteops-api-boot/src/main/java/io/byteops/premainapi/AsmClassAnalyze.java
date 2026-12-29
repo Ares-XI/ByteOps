@@ -11,7 +11,8 @@ public final class AsmClassAnalyze {
             "io/byteops/modify/Local", "io/byteops/modify/Inject",
             "io/byteops/modify/Modify", "io/byteops/modify/Provide",
             "io/byteops/modify/util/At", "io/byteops/modify/util/InjectResult",
-            "io/byteops/modify/util/LocalData",
+            "io/byteops/modify/util/LocalData", "io/byteops/modify/Constructor",
+            "io/byteops/modify/Mutable", "io/byteops/modify/Visible",
             "io/byteops/modify/util/MethodReference"
     )));
 

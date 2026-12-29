@@ -11,6 +11,7 @@
 This module provides:
 - `PremainManager` — main entry point for initialization
 - `PremainConfig` — configuration nodes for customizing behavior
+- `AsmClassParser` / `AsmClassModify` — bytecode API: parse `@Modify` class bytes into `ModifyClass` and apply them to a target class
 
 ---
 
@@ -91,6 +92,22 @@ This removes the transformer, closes opened JAR files and clears runtime caches.
 ### Native integrity:
 
 Bundled native libraries are checked by SHA-256 (`native/checksums.properties`) before loading: the digest is computed from the bundled bytes and compared with the manifest entry of the selected binary. The check is advisory: a missing manifest, a missing entry or a different digest prints `[WARN]: native library is not loaded: ...` and the library is not loaded, the boot continues without the native class loader hook (operations that need it fail later with a logged error; see also `ClassLoaderExtend.defineClass`). The same `[WARN]` is printed when the selected binary cannot be loaded (`System.load` failure, for example a corrupted image) or when the architecture has no bundled binary (only x86/x64 exist: `os.arch` `amd64`/`x86_64`/`x64`/`x86`/`i386`/`i586`/`i686`, anything else such as `aarch64`/`arm64` skips the load instead of picking the x64 binary). The checksum file must be updated after rebuilding a binary (`NativeChecksumsTest` fails on a stale manifest and on a binary that is not a valid PE/ELF/Mach-O image). Release signing should be performed in CI/release infrastructure; private signing keys are not stored in the repository.
+
+### Bytecode API:
+
+The bytecode pipeline is available directly, without the class transformer:
+
+```java
+byte[] modifyBytes = ...; // bytes of the @Modify class
+byte[] targetBytes = ...; // bytes of the target class
+
+ModifyClass modifications = AsmClassParser.parse(modifyBytes);
+byte[] modified = AsmClassModify.modify(targetBytes, modifications);
+```
+
+- `AsmClassParser.parse(byte[] bytecode)` — reads the `@Modify` class from its bytecode only (the class is never loaded), resolves the target class metadata and validates the class and its members. Errors are reported as `ModifyFormatException`; the message lists every invalid member, the original errors are attached as suppressed.
+- `AsmClassModify.modify(byte[] bytecode, ModifyClass modifications)` — applies markers, `@Extend` fields/methods, `@Constructor`s, interfaces and `@Inject` methods to the target class bytecode and returns the new bytes. The input array is returned unchanged when `modifications` is `null` or the bytecode is empty; `ModifyFormatException` is thrown when the bytecode does not belong to the modification target.
+- Bytecode of the `@Modify` class and of the target class is resolved from the agent libraries (`JarClassLoader`) and then from the class path (`ClassLoader.getSystemResourceAsStream`).
 
 ### Flags to start:
 

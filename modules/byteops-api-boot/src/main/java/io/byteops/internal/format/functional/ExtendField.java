@@ -7,7 +7,7 @@ import io.byteops.internal.exceptions.ModifyFormatException;
 import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.format.FunctionalModifier;
 import io.byteops.internal.format.marker.MarkerFlags;
-import io.byteops.internal.instrumentation.JarClassLoader;
+import io.byteops.internal.instrumentation.ClassBytes;
 import org.jetbrains.annotations.ApiStatus;
 import org.objectweb.asm.*;
 import org.objectweb.asm.tree.ClassNode;
@@ -98,9 +98,8 @@ public final class ExtendField implements FunctionalModifier {
 
     private FieldNode readTemplate(FieldInfo field) {
         try {
-            JarClassLoader loader = JarClassLoader.getInstance();
-            if (loader == null || field == null) return null;
-            byte[] bytes = loader.getClassBytes(field.owner().replace('/', '.'));
+            if (field == null) return null;
+            byte[] bytes = ClassBytes.read(field.owner());
             if (bytes == null) return null;
 
             ClassNode classNode = new ClassNode();
