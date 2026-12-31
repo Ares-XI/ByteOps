@@ -8,15 +8,16 @@ import io.byteops.internal.exceptions.ModifyInternalException;
 import io.byteops.internal.format.FunctionalModifier;
 import io.byteops.internal.format.marker.MarkerFlags;
 import io.byteops.internal.instrumentation.ClassBytes;
+import io.byteops.internal.util.ClassLoaderExtend;
 import org.jetbrains.annotations.ApiStatus;
 import org.objectweb.asm.*;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
 
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 @ApiStatus.Internal
 public final class ExtendField implements FunctionalModifier {
@@ -41,8 +42,27 @@ public final class ExtendField implements FunctionalModifier {
         this.markers = markers == null ? MarkerFlags.EMPTY : markers;
         this.sourceOwner = field == null ? null : field.owner();
         this.targetOwner = targetClass == null ? null : targetClass.internalName();
-        this.targetName = field == null ? null : field.name() + "$" + UUID.randomUUID().toString().replace("-", "");
+        // A public field keeps its declared name: it is reachable from outside the class (the
+        // compile-time stub and the instrumented class must expose the very same name). Non-public
+        // fields get a deterministic suffix so that they never collide with the members of the
+        // target class.
+        this.targetName = field == null ? null
+                : (field.access() & Opcodes.ACC_PUBLIC) != 0
+                        ? field.name()
+                        : field.name() + "$" + suffix(targetClass, field);
         this.template = readTemplate(field);
+    }
+
+    /**
+     * Deterministic suffix of the generated field name: the same target field always gets the same
+     * name, no matter in which process (the compile-time stubs generator and the runtime agent must
+     * agree, otherwise the transformed class of the stubs and the instrumented class of the JVM
+     * disagree about the field name). A random suffix used to make them differ on every run.
+     */
+    private static String suffix(ClassInfo targetClass, FieldInfo field) {
+        String owner = targetClass == null ? "" : targetClass.internalName();
+        String key = owner + "#" + field.name() + ":" + field.desc();
+        return ClassLoaderExtend.sha256(key.getBytes(StandardCharsets.UTF_8)).substring(0, 16);
     }
 
     public FieldInfo fieldInfo() {
@@ -76,10 +96,15 @@ public final class ExtendField implements FunctionalModifier {
             }
 
             for (FieldNode existing : classNode.fields) {
+                if (existing.name.equals(fieldNode.name)) {
+                    // Same name and descriptor: the field has already been added by this modifier.
+                    if (existing.desc.equals(fieldNode.desc)) return classBytes;
+                    throw new ModifyFormatException("field name conflict in target: " + fieldNode.name + ":" + existing.desc);
+                }
+                // A public @Extend field keeps its declared name, so the check above already handled
+                // the collision; for the suffixed names this one catches a target member with the
+                // original name.
                 if (existing.name.equals(field.name())) throw new ModifyFormatException("field already exists in target: " + classNode.name.replace('/', '.') + "." + field.name());
-                if (!existing.name.equals(fieldNode.name)) continue;
-                if (existing.desc.equals(fieldNode.desc)) return classBytes;
-                throw new ModifyFormatException("field name conflict in target: " + fieldNode.name + ":" + existing.desc);
             }
 
             classNode.fields.add(fieldNode);

@@ -1,9 +1,0 @@
-name: GammaX-test-modify
-description: $description
-version: '${version}'
-
-main: ru.dark.gammaXTestModify.GammaXTestModify
-api-version: '1.21.7'
-load: POSTWORLD
-
-authors: [Dark_IIX]

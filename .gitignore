@@ -3,8 +3,8 @@ target/
 !**/src/main/**/target/
 !**/src/test/**/target/
 modules/test/dependency-reduced-pom.xml
-audit.md
-handoff.md
+.ai/audit.md
+.ai/handoff.md
 
 ### IntelliJ IDEA ###
 .idea/modules.xml
@@ -44,3 +44,4 @@ build/
 /modules/GammaX-test-modify/dependency-reduced-pom.xml
 /modules/GammaX-test-boot/dependency-reduced-pom.xml
 /modules/byteops-stubs-generator/dependency-reduced-pom.xml
+/.ai/

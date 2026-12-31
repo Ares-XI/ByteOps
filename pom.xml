@@ -11,7 +11,6 @@
         <module>modules/byteops-api-modify</module>
         <module>modules/byteops-stubs-generator</module>
         <module>modules/GammaX-test-boot</module>
-        <module>modules/GammaX-test-modify</module>
     </modules>
 
     <properties>

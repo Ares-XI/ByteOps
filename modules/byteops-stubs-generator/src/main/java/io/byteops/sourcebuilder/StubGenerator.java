@@ -40,7 +40,7 @@ public final class StubGenerator {
             "  classpathDir       directory with dependency jars",
             "  sourceDirs         project source roots, separated by '" + File.pathSeparator + "'",
             "  modifyClassesDir   output directory for compiled @Modify classes",
-            "  outputDir          output directory for byteops-stubs.jar",
+            "  outputDir          output directory for " + StubsJarWriter.FILE_NAME,
             "  projectClassesDir  optional directory with compiled project classes");
 
     public static int run(String[] args) {
@@ -71,7 +71,9 @@ public final class StubGenerator {
             return EXIT_MISSING;
         }
         if (projectClassesDir != null && !projectClassesDir.isDirectory()) {
-            warn("project classes directory not found, ignoring: " + projectClassesDir);
+            // The Gradle plugin always passes build/classes/java/main, but generateStubs runs
+            // before compileJava, so the directory is legitimately absent on a clean build.
+            info("project classes directory not found, ignoring: " + projectClassesDir);
             projectClassesDir = null;
         }
 
@@ -97,7 +99,10 @@ public final class StubGenerator {
                 info("modify bytecode   = " + entry.getKey() + " (" + entry.getValue().length + " bytes)");
             }
 
-            List<Path> jars = ByteOpsJarManager.jars(classpathDir.toPath());
+            List<Path> jars = new ArrayList<>(ByteOpsJarManager.jars(classpathDir.toPath()));
+            if (jars.removeIf(StubGenerator::isOwnStubsJar)) {
+                info("skipped own stubs jar in the classpath directory: " + StubsJarWriter.FILE_PREFIX + "*.jar");
+            }
             // The premain transformation code reads the modify class bytecode (ClassBytes.read ->
             // JarClassLoader.getInstance()) and validates through AsmClassParser.getInstance():
             // both slots are filled before the registry is built.
@@ -124,8 +129,18 @@ public final class StubGenerator {
             Stats stats = new Stats();
             try (StubsJarWriter writer = new StubsJarWriter(outputDir.toPath())) {
                 ByteOpsJarManager.forEachEntry(jars, (name, bytes) -> {
-                    writer.add(name, transformEntry(name, bytes, registry, stats));
                     stats.entries++;
+                    if (!name.endsWith(CLASS_SUFFIX)) {
+                        // Only the transformed classes go into the stubs jar: the original jars stay
+                        // on the compile classpath behind it, so everything else is already there.
+                        stats.resources++;
+                        return;
+                    }
+                    stats.classes++;
+                    byte[] transformed = transformClass(name, bytes, registry, stats);
+                    if (transformed != null) {
+                        writer.add(name, transformed);
+                    }
                 });
 
                 for (String target : registry.bundles().keySet()) {
@@ -140,8 +155,9 @@ public final class StubGenerator {
                 }
 
                 info("stubs jar         = " + writer.jarFile());
-                info("stubs entries     = " + stats.entries + " (" + stats.classes + " classes, "
-                        + stats.resources + " resources)");
+                info("stubs entries     = " + writer.entryCount() + " (scanned " + stats.classes
+                        + " classes and " + stats.resources + " resources in " + stats.entries
+                        + " classpath entries)");
                 info("transformed       = " + stats.transformed + " class(es) from "
                         + stats.targets.size() + " target(s)");
                 info("unlocked          = " + stats.unlocked + " class(es)");
@@ -155,34 +171,45 @@ public final class StubGenerator {
     }
 
     /**
-     * Transforms one entry of the stubs jar: the {@code @Modify} bundles of a target class first,
-     * then the {@code unlock} of the class; resources are copied as is.
+     * A jar of the stubs module itself. The stubs jar is a dependency of the compile classpath
+     * (see {@code StubsGeneratorPlugin}), so it must never become generator input: the generator
+     * would scan its own previous output and transform the already transformed classes again.
      */
-    private static byte[] transformEntry(String name, byte[] bytes, ModifyClassRegistry registry, Stats stats) {
-        if (!name.endsWith(CLASS_SUFFIX)) {
-            stats.resources++;
-            return bytes;
-        }
-        stats.classes++;
+    private static boolean isOwnStubsJar(Path jar) {
+        String name = jar.getFileName().toString();
+        return name.startsWith(StubsJarWriter.FILE_PREFIX) && name.endsWith(".jar");
+    }
+
+    /**
+     * Transforms one class of the classpath: the {@code @Modify} bundles of a target class first,
+     * then the {@code unlock} of the class.
+     *
+     * @return the transformed bytes, or {@code null} when the class is left unchanged (the original
+     *         jar stays on the compile classpath, so unchanged classes are not copied into the jar)
+     */
+    private static byte[] transformClass(String name, byte[] bytes, ModifyClassRegistry registry, Stats stats) {
         String internalName = name.substring(0, name.length() - CLASS_SUFFIX.length());
         byte[] result = bytes;
+        boolean changed = false;
 
         List<ModifyClass> bundles = registry.bundlesFor(internalName);
         if (!bundles.isEmpty()) {
             stats.targets.add(internalName);
             result = ByteOpsClassTransformer.applyBundles(result, bundles);
             stats.transformed++;
+            changed = true;
         }
         if (registry.isUnlocked(internalName)) {
             try {
                 result = ByteOpsClassTransformer.unlock(result);
                 stats.unlockedClasses.add(internalName);
                 stats.unlocked++;
+                changed = true;
             } catch (Throwable t) {
                 warn("failed to unlock " + internalName.replace('/', '.') + ", class left unchanged: " + t);
             }
         }
-        return result;
+        return changed ? result : null;
     }
 
     /** Counters of the transformation run. */

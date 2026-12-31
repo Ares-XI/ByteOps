@@ -17,11 +17,25 @@ import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
 
 /**
- * Writes the merged stubs jar {@code <outputDir>/byteops-stubs.jar}: a minimal manifest and all
- * entries with a fixed timestamp, so the same inputs produce the same jar.
+ * Writes the stubs jar {@code <outputDir>/byteops-stubs-1.0.0.jar}: a minimal manifest plus the
+ * transformed classes (the untouched classpath entries stay in their original jars), all with a
+ * fixed timestamp, so the same inputs produce the same jar.
+ *
+ * <p>The name carries the module version on purpose: the jar is published into the local flatDir
+ * repository of the project (see {@code StubsGeneratorPlugin}) and consumed as the module
+ * {@code io.byteops:byteops-stubs:1.0.0}. IntelliJ builds its module libraries from Gradle
+ * dependencies and puts a plain file dependency last, so a bare jar file would lose against the
+ * original library; a module dependency keeps the position it has on the classpath.
  */
 public final class StubsJarWriter implements Closeable {
-    public static final String FILE_NAME = "byteops-stubs.jar";
+    public static final String MODULE_GROUP = "io.byteops";
+    public static final String MODULE_NAME = "byteops-stubs";
+    public static final String MODULE_VERSION = "1.0.0";
+    /** Dependency notation of the module in the local repository. */
+    public static final String MODULE_NOTATION = MODULE_GROUP + ":" + MODULE_NAME + ":" + MODULE_VERSION;
+    /** File name prefix of the stubs jar, used to keep it out of the generator input. */
+    public static final String FILE_PREFIX = MODULE_NAME;
+    public static final String FILE_NAME = MODULE_NAME + "-" + MODULE_VERSION + ".jar";
 
     private static final String MANIFEST_NAME = "META-INF/MANIFEST.MF";
     private static final byte[] MANIFEST = "Manifest-Version: 1.0\r\n\r\n".getBytes(StandardCharsets.UTF_8);
@@ -32,7 +46,7 @@ public final class StubsJarWriter implements Closeable {
     private int entryCount;
 
     /**
-     * Cleans {@code outputDir} and creates {@code <outputDir>/byteops-stubs.jar}.
+     * Cleans {@code outputDir} and creates {@code <outputDir>/byteops-stubs-1.0.0.jar}.
      *
      * @throws StubGenerationException with {@link StubGenerator#EXIT_IO} when the directory or the
      *                                 jar cannot be created
