@@ -1,8 +1,8 @@
 # ByteOps Modify API
 
 > **Note:** This module contains only annotations.
-> The actual transformation logic is in `api-boot`.
-> For compilation use Java Agent with `api-boot` implementation.
+> The actual transformation logic is in `api-premain`.
+> For compilation use Java Agent with `api-premain` implementation.
 
 **api-modify** — annotation-based API for modifying Java classes at runtime.
 
@@ -85,13 +85,13 @@ compileOnly("com.github.Ares-XI.ByteOps:byteops-api-modify:v1.0.0-alpha.2")
 
 ## Config:
 
-In `api-boot` config is start point. Config must contain [Json](https://en.wikipedia.org/wiki/JSON) format.
+In `api-premain` config is start point. Config must contain [Json](https://en.wikipedia.org/wiki/JSON) format.
 Config serialize class `io.byteops.internal.util.ModifyConfigFormat` which contains those fields:
 - Array of [`@Modify`](#modify) classes. (Must be initialized)
 - Array of classes, which will be added to classpath if they are not loaded automatically(reflection etc.)
 
-Config must be located in resource folder, is named that way, as indicated in the Java Agent (which uses `api-boot`) and end with `.json`.
-If you don't know the value of the config name parameter at startup, use the config name `$byteops.json`, api-boot will parse it automatically anyway.
+Config must be located in resource folder, is named that way, as indicated in the Java Agent (which uses `api-premain`) and end with `.json`.
+If you don't know the value of the config name parameter at startup, use the config name `$byteops.json`, api-premain will parse it automatically anyway.
 
 **Example:**
 ```json
@@ -884,8 +884,9 @@ Super classes will not be moved to the target class, an alternative use `interfa
 ---
 
 ## See Also:
-- [Boot API](../byteops-api-boot/README.md) — launch modification API.
-- [Examples](../../examples) - package with some examples and help how to use `api-boot` and `api-modify`
+- [Premain API](../byteops-api-premain/README.md) — launch modification API.
+- [Stubs Generator](../byteops-stubs-generator/README.md) — compile-time stubs for the modifications.
+- [Examples](../../examples) - package with some examples and help how to use `api-premain` and `api-modify`
 
 ---
 

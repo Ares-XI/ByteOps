@@ -16,12 +16,17 @@ Perfect for:
 
 ## Modules:
 
-### `byteops-boot` — core bootstrapping API
-Used in custom Java Agents. Contains all instruments to launch ByteOps with arguments.
+### `byteops-api-premain` — core bootstrapping API
+Used in custom Java Agents. Contains all instruments to launch ByteOps with a `PremainConfig`.
 
-[Boot API Info →](modules/byteops-api-boot/README.md)
+[Premain API Info →](modules/byteops-api-premain/README.md)
 
-### `byteops-modify` — class modification API
+### `byteops-api-modify` — class modification API
 Used in projects with modifications. Contains annotations for modifying classes.
 
 [Modify API Info →](modules/byteops-api-modify/README.md)
+
+### `byteops-stubs-generator` — compile-time stubs (Gradle plugin)
+Used in projects with modifications. Generates the stubs jar with the already transformed target classes, so `javac` and the IDE see the modifications.
+
+[Stubs Generator Info →](modules/byteops-stubs-generator/README.md)
