@@ -15,14 +15,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * {@link AsmClassParser} for the stub generator: resolves class bytecode from the generator inputs
- * instead of the running JVM (the runtime agent parser does not exist in the generator process,
- * and the modify class usually references classes of the project itself).
- *
- * <p>Lookup order: {@code modifyClassesDir} (freshly compiled modify classes and the project
- * sources javac compiled implicitly) → {@code projectClassesDir} → jars of {@code classpathDir}.
- */
 public final class ClasspathClassParser extends AsmClassParser {
     private final Path modifyClassesDir;
     private final Path projectClassesDir;
@@ -30,11 +22,6 @@ public final class ClasspathClassParser extends AsmClassParser {
     private final Map<String, ClassInfo> cache = new ConcurrentHashMap<>();
     private final Set<String> missing = ConcurrentHashMap.newKeySet();
 
-    /**
-     * @param modifyClassesDir directory with the compiled {@code @Modify} classes
-     * @param projectClassesDir directory with the compiled project classes (may be {@code null})
-     * @param jars dependency jars, lookup order
-     */
     public ClasspathClassParser(Path modifyClassesDir, Path projectClassesDir, List<Path> jars) {
         this.modifyClassesDir = modifyClassesDir;
         this.projectClassesDir = projectClassesDir;
@@ -43,17 +30,11 @@ public final class ClasspathClassParser extends AsmClassParser {
 
     @Override
     public ClassInfo resolve(String internalName) {
-        if (internalName == null || internalName.isEmpty()) {
-            return null;
-        }
+        if (internalName == null || internalName.isEmpty()) return null;
 
         ClassInfo cached = cache.get(internalName);
-        if (cached != null) {
-            return cached;
-        }
-        if (missing.contains(internalName)) {
-            return null;
-        }
+        if (cached != null) return cached;
+        if (missing.contains(internalName)) return null;
 
         byte[] bytes = read(internalName);
         if (bytes == null) {
@@ -78,48 +59,30 @@ public final class ClasspathClassParser extends AsmClassParser {
         missing.clear();
     }
 
-    /**
-     * Publishes this parser as {@code AsmClassParser.getInstance()} — the slot the runtime fills
-     * with {@code ShadowClassParser}. {@code ModifyValidator} and {@code InterfaceImplementation}
-     * resolve classes through that static instance, so the registration makes the validation and
-     * the interface checks of the generator work like the runtime agent (the superclass/interface
-     * chain is resolved from the generator inputs).
-     *
-     * @throws StubGenerationException with {@link StubGenerator#EXIT_IO} when the registration fails
-     */
     public ClasspathClassParser install() {
         try {
             Field field = AsmClassParser.class.getDeclaredField("instance");
             field.setAccessible(true);
             field.set(null, this);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            throw new StubGenerationException(StubGenerator.EXIT_IO,
-                    "failed to install the class parser: " + e, e);
+            throw new StubGenerationException(StubGenerator.EXIT_IO, "failed to install the class parser: " + e, e);
         }
         return this;
     }
 
     private byte[] read(String internalName) {
         byte[] bytes = readFromDirectory(modifyClassesDir, internalName);
-        if (bytes != null) {
-            return bytes;
-        }
+        if (bytes != null) return bytes;
         bytes = readFromDirectory(projectClassesDir, internalName);
-        if (bytes != null) {
-            return bytes;
-        }
+        if (bytes != null) return bytes;
         ByteOpsJarManager.JarClass found = ByteOpsJarManager.findClass(jars, internalName);
-        return found == null ? null : found.bytes();
+        return found == null ? null : found.bytes;
     }
 
     private static byte[] readFromDirectory(Path directory, String internalName) {
-        if (directory == null) {
-            return null;
-        }
+        if (directory == null) return null;
         Path file = directory.resolve(internalName + ".class");
-        if (!Files.isRegularFile(file)) {
-            return null;
-        }
+        if (!Files.isRegularFile(file)) return null;
         try {
             return Files.readAllBytes(file);
         } catch (IOException e) {
