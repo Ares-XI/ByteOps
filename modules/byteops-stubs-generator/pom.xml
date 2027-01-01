@@ -15,17 +15,14 @@
     <packaging>jar</packaging>
 
     <properties>
-        <maven.compiler.source>21</maven.compiler.source>
-        <maven.compiler.target>21</maven.compiler.target>
+        <maven.compiler.target>1.8</maven.compiler.target>
+        <maven.compiler.source>1.8</maven.compiler.source>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <main.class>io.byteops.sourcebuilder.StubGeneratorCli</main.class>
         <gradle.version>8.11.1</gradle.version>
     </properties>
 
     <dependencies>
-        <!-- premain-jar уже содержит релоцированные ASM/gson (io.byteops.shadow.*) и аннотации (io.byteops.modify.*),
-             но его POM (createDependencyReducedPom=false) всё ещё тянет оригиналы транзитивно. Исключаем их:
-             иначе в classpath Gradle-демона попадёт нерелоцированный ASM, а в jar плагина — дубликаты классов. -->
         <dependency>
             <groupId>com.github.Ares-XI</groupId>
             <artifactId>byteops-api-premain</artifactId>
@@ -50,14 +47,12 @@
                 </exclusion>
             </exclusions>
         </dependency>
-        <!-- Свой gson: premain несёт только релоцированную копию (io.byteops.shadow.gson) -->
         <dependency>
             <groupId>com.google.code.gson</groupId>
             <artifactId>gson</artifactId>
             <version>2.10.1</version>
             <scope>compile</scope>
         </dependency>
-        <!-- Gradle API нужен только на компиляцию: в jar плагина не попадает, Gradle даёт свой -->
         <dependency>
             <groupId>dev.gradleplugins</groupId>
             <artifactId>gradle-api</artifactId>
@@ -113,9 +108,6 @@
                         <phase>package</phase>
                         <goals><goal>shade</goal></goals>
                         <configuration>
-                            <!-- jar плагина самодостаточный: premain (io.byteops.shadow.*) + gson внутри.
-                                 dependency-reduced-pom оставлен по умолчанию (true), чтобы в mavenLocal ушёл POM
-                                 без транзитивных зависимостей и потребитель не тянул нерелоцированный ASM. -->
                             <minimizeJar>false</minimizeJar>
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
