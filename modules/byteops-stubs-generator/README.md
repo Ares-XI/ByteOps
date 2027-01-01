@@ -38,7 +38,7 @@ ByteOps is a runtime transformer: the modifications are not visible in the sourc
 | Requirement | Why |
 |-------------|-----|
 | Gradle 8.11+ (built against `gradle-api` 8.11.1) | the plugin uses `Property`/`Provider`/configuration-cache-safe task setup and declares no dependencies on the resolvable `compileClasspath` configuration (Gradle 9 compatible) |
-| JVM 21+ for the Gradle daemon | the plugin and the `byteops-api-premain` jar it shades are compiled for Java 21 |
+| JVM 8+ for the Gradle daemon | the plugin and the `byteops-api-premain` jar it shades are compiled for Java 8 (`-source`/`-target` 1.8, class file major 52); Gradle 9 itself requires Java 17+ |
 | JDK (not a JRE) | the `@Modify` classes are compiled with `javax.tools.JavaCompiler` inside the generator |
 | [`byteops-api-modify`](../byteops-api-modify/README.md) | the annotations (`@Modify`, `@Extend`, `@Inject`, ...) used by the modification classes |
 
@@ -53,6 +53,7 @@ The plugin does not publish a Gradle marker artifact (`io.byteops.sourcebuilder:
 pluginManagement {
     repositories {
         mavenLocal()
+        maven("https://jitpack.io")
         gradlePluginPortal()
     }
     resolutionStrategy {
@@ -75,6 +76,7 @@ plugins {
 repositories {
     mavenLocal()
     mavenCentral()
+    maven("https://jitpack.io")
 }
 
 dependencies {
