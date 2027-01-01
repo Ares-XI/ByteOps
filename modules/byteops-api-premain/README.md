@@ -65,19 +65,19 @@ Maven:
 <dependency>
     <groupId>com.github.Ares-XI.ByteOps</groupId>
     <artifactId>byteops-api-premain</artifactId>
-    <version>v1.0.0-alpha.3</version>
+    <version>v1.0.0-beta.0.4</version>
     <scope>compile</scope>
 </dependency>
 ```
 
 Gradle(groovy):
 ```groovy
-compileOnly 'com.github.Ares-XI.ByteOps:byteops-api-premain:v1.0.0-alpha.3'
+compileOnly 'com.github.Ares-XI.ByteOps:byteops-api-premain:v1.0.0-beta.0.4'
 ```
 
 Gradle(kotlin script)
 ```kotlin
-compileOnly("com.github.Ares-XI.ByteOps:byteops-api-premain:v1.0.0-alpha.3")
+compileOnly("com.github.Ares-XI.ByteOps:byteops-api-premain:v1.0.0-beta.0.4")
 ```
 
 ---

@@ -46,31 +46,67 @@ ByteOps is a runtime transformer: the modifications are not visible in the sourc
 
 ## Installation
 
-The plugin does not publish a Gradle marker artifact (`io.byteops.sourcebuilder:io.byteops.sourcebuilder.gradle.plugin`), so it is resolved by the module coordinates of the jar.
+The plugin is published on JitPack: every module of the repository is available as `com.github.Ares-XI.ByteOps:<module>:<git-tag>` and the version is the git tag itself (for example `v1.0.0-beta.0.4`). The plugin publishes no Gradle marker artifact (`io.byteops.sourcebuilder:io.byteops.sourcebuilder.gradle.plugin`), so it is mapped to the jar coordinates with `useModule` — without that mapping Gradle fails to resolve the plugin. The jar is self-contained (the `byteops-api-premain` internals with the shaded ASM and Gson are inside) and its POM declares no runtime dependencies.
 
-`settings.gradle.kts`:
-```kotlin
+Groovy:
+
+- `settings.gradle`:
+```groovy
+pluginManagement {
+  repositories {
+    mavenLocal()
+    maven { url = uri("https://www.jitpack.io") }
+    gradlePluginPortal()
+    mavenCentral()
+  }
+  resolutionStrategy {
+    eachPlugin {
+      if (requested.id.id == "io.byteops.sourcebuilder") {
+        useModule("com.github.Ares-XI.ByteOps:byteops-stubs-generator:v1.0.0-beta.0.4")
+      }
+    }
+  }
+}
+```
+
+- `build.gradle`:
+```groovy
+plugins {
+    id 'java'
+    id 'io.byteops.sourcebuilder' version 'v1.0.0-beta.0.4'
+}
+
+byteops {
+    configName = 'gamma.json' // default: "$byteops.json"
+}
+```
+
+Kts:
+
+- `settings.gradle.kts`:
+```kts
 pluginManagement {
     repositories {
         mavenLocal()
         maven("https://jitpack.io")
+        mavenCentral()
         gradlePluginPortal()
     }
     resolutionStrategy {
         eachPlugin {
             if (requested.id.id == "io.byteops.sourcebuilder") {
-                useModule("com.github.Ares-XI:byteops-stubs-generator:${requested.version}")
+                useModule("com.github.Ares-XI.ByteOps:byteops-stubs-generator:${requested.version}")
             }
         }
     }
 }
 ```
 
-`build.gradle.kts`:
-```kotlin
+- `build.gradle.kts`:
+```kts
 plugins {
     java
-    id("io.byteops.sourcebuilder") version "1.0.0"
+    id("io.byteops.sourcebuilder") version "v1.0.0-beta.0.4"
 }
 
 repositories {
@@ -80,23 +116,11 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.github.Ares-XI:byteops-api-modify:1.0.0")
+    compileOnly("com.github.Ares-XI.ByteOps:byteops-api-modify:v1.0.0-beta.0.4")
 }
 
 byteops {
     configName = "gamma.json" // default: "$byteops.json"
-}
-```
-
-`build.gradle` (Groovy):
-```groovy
-plugins {
-    id 'java'
-    id 'io.byteops.sourcebuilder' version '1.0.0'
-}
-
-byteops {
-    configName = 'gamma.json'
 }
 ```
 
@@ -331,7 +355,7 @@ Only the class access flags and its own `InnerClasses` entry are changed, the me
 The plugin runs the generator as a separate process (`JavaExec`, main class `io.byteops.sourcebuilder.StubGeneratorCli`), but the CLI can be used directly, without Gradle:
 
 ```bash
-java -cp byteops-stubs-generator-1.0.0.jar io.byteops.sourcebuilder.StubGeneratorCli \
+java -cp byteops-stubs-generator-v1.0.0-beta.0.4.jar io.byteops.sourcebuilder.StubGeneratorCli \
     <configFile> <classpathDir> <sourceDirs> <modifyClassesDir> <outputDir> [<projectClassesDir>]
 ```
 
