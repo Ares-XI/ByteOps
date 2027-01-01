@@ -53,23 +53,9 @@ public class StubsGeneratorPlugin implements Plugin<Project> {
         SourceSetContainer sourceSets = project.getExtensions().getByType(SourceSetContainer.class);
         SourceSet main = sourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME);
 
-        // Gradle 9 refuses dependencies declared directly on the resolvable compileClasspath
-        // configuration ("Dependencies can not be declared against the `compileClasspath`
-        // configuration"), so the stubs module sits in its own declarable configuration that both
-        // compile classpaths extend.
-        //
-        // The stubs jar is published into a local flatDir repository and consumed as the module
-        // io.byteops:byteops-stubs:1.0.0 instead of being a plain files(...) entry. IntelliJ builds
-        // its module libraries from Gradle dependencies (a bare files(...) entry of
-        // SourceSet.compileClasspath stays invisible there) and keeps a file dependency last in the
-        // list, so a bare jar file would lose against the original library and the IDE would keep
-        // showing the untransformed class. A module dependency is matched to its file and keeps the
-        // position that file has on the compile classpath, which is the first one.
-        project.getRepositories().flatDir(repository -> repository.dirs(
-                project.getLayout().getBuildDirectory().dir("byteops/stubs")));
+        project.getRepositories().flatDir(repository -> repository.dirs(project.getLayout().getBuildDirectory().dir("byteops/stubs")));
         Configuration stubsConfiguration = project.getConfigurations().create(STUBS_CONFIGURATION_NAME, configuration -> {
-            configuration.setDescription("ByteOps generated stubs (" + STUBS_JAR_NAME
-                    + "), part of the compile classpaths");
+            configuration.setDescription("ByteOps generated stubs (" + STUBS_JAR_NAME + "), part of the compile classpaths");
             configuration.setCanBeResolved(false);
             configuration.setCanBeConsumed(false);
             configuration.setCanBeDeclared(true);

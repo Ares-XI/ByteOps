@@ -43,8 +43,8 @@ public final class ByteOpsJarManager {
     }
 
     public static final class JarClass {
-        public Path jar;
-        public byte[] bytes;
+        public final Path jar;
+        public final byte[] bytes;
 
         public JarClass(Path jar, byte[] bytes) {
             this.jar = jar;

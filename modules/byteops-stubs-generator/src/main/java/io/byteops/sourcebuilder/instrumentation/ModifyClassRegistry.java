@@ -86,6 +86,10 @@ public final class ModifyClassRegistry {
         return count;
     }
 
+    public boolean isTarget(String internalName) {
+        return bundles.containsKey(internalName);
+    }
+
     public boolean isUnlocked(String internalName) {
         return unlocked.contains(internalName);
     }

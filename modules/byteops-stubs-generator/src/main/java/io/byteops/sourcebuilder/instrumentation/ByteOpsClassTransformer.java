@@ -11,6 +11,8 @@ import java.util.Collections;
 import java.util.List;
 
 public final class ByteOpsClassTransformer {
+    // Access constants are plain ints: the generator must not reference org.objectweb.asm
+    // (the Gradle daemon has its own ASM).
     private static final int ACC_PUBLIC = 0x0001;
     private static final int ACC_PRIVATE = 0x0002;
     private static final int ACC_PROTECTED = 0x0004;

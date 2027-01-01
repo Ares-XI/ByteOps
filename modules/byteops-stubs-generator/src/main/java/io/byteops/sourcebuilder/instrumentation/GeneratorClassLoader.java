@@ -15,7 +15,7 @@ import java.util.stream.Stream;
 public final class GeneratorClassLoader extends JarClassLoader {
     private static final String INSTANCE_FIELD = "instance";
 
-    public static void install(Map<String, byte[]> modifyClasses, Path modifyClassesDir) {
+    public static GeneratorClassLoader install(Map<String, byte[]> modifyClasses, Path modifyClassesDir) {
         GeneratorClassLoader loader = new GeneratorClassLoader();
         loader.cache(modifyClasses, modifyClassesDir);
         try {
@@ -25,6 +25,7 @@ public final class GeneratorClassLoader extends JarClassLoader {
         } catch (ReflectiveOperationException | RuntimeException e) {
             throw new StubGenerationException(StubGenerator.EXIT_IO, "failed to install the generator class loader: " + e, e);
         }
+        return loader;
     }
 
     private void cache(Map<String, byte[]> modifyClasses, Path modifyClassesDir) {

@@ -32,7 +32,7 @@ public final class StubGenerator {
     public static final int EXIT_IO = 6;
 
     private static final String CLASS_SUFFIX = ".class";
-    private static volatile int warnings;
+    private static int warnings;
 
     private static final String USAGE = String.join(System.lineSeparator(),
             "Usage: StubGeneratorCli <configFile> <classpathDir> <sourceDirs> <modifyClassesDir> <outputDir> [<projectClassesDir>]",
@@ -44,7 +44,10 @@ public final class StubGenerator {
             "  projectClassesDir  optional directory with compiled project classes");
 
     public static int run(String[] args) {
-        warnings = 0;
+        synchronized (StubGenerator.class) {
+            warnings = 0;
+        }
+
         if (args == null || (args.length != 5 && args.length != 6)) {
             err("expected 5 or 6 arguments, got " + (args == null ? 0 : args.length));
             System.err.println(USAGE);
