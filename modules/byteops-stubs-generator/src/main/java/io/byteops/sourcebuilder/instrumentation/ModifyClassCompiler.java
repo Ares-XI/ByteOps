@@ -118,9 +118,7 @@ public final class ModifyClassCompiler {
         try {
             Files.createDirectories(directory);
             try (Stream<Path> entries = Files.list(directory)) {
-                for (Path entry : (Iterable<Path>) entries::iterator) {
-                    deleteRecursively(entry);
-                }
+                for (Path entry : (Iterable<Path>) entries::iterator) deleteRecursively(entry);
             }
         } catch (IOException e) {
             throw new StubGenerationException(StubGenerator.EXIT_IO, "failed to prepare " + directory + ": " + e.getMessage(), e);
@@ -139,11 +137,13 @@ public final class ModifyClassCompiler {
     private static String format(Diagnostic<? extends JavaFileObject> diagnostic) {
         StringBuilder message = new StringBuilder();
         JavaFileObject source = diagnostic.getSource();
+
         if (source != null) {
             message.append(source.getName());
             if (diagnostic.getLineNumber() > 0) message.append(':').append(diagnostic.getLineNumber());
             message.append(": ");
         }
+
         message.append(diagnostic.getKind().name().toLowerCase(Locale.ROOT)).append(": ");
         message.append(diagnostic.getMessage(null));
         return message.toString();
